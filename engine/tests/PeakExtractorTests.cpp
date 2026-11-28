@@ -87,8 +87,9 @@ namespace
 		return *nearest;
 	}
 
-	// PeakExtractor at its defaults on a spectrum built by hand.
-	std::vector<Adagio::Peak> PeaksOf(std::unique_ptr<Adagio::FrequencyAxis> axis, const std::vector<float>& magnitudes)
+	// PeakExtractor on a spectrum built by hand, at its defaults unless settings says otherwise.
+	std::vector<Adagio::Peak> PeaksOf(std::unique_ptr<Adagio::FrequencyAxis> axis, const std::vector<float>& magnitudes,
+		const nlohmann::json& settings = nlohmann::json::object())
 	{
 		Adagio::AudioFrame frame;
 		frame.SampleRate = SAMPLE_RATE;
@@ -99,9 +100,14 @@ namespace
 		context.Magnitudes.assign(magnitudes.begin(), magnitudes.end());
 
 		Adagio::PeakExtractor stage;
-		stage.ApplySettings(nlohmann::json::object());
+		stage.ApplySettings(settings);
 		stage.Execute(&context);
 		return context.Peaks;
+	}
+
+	bool HasPeakNear(const std::vector<Adagio::Peak>& peaks, double hz)
+	{
+		return std::any_of(peaks.begin(), peaks.end(), [hz](const Adagio::Peak& peak) { return std::abs(Cents(peak.Frequency, hz)) < 10.0; });
 	}
 
 	std::unique_ptr<Adagio::FrequencyAxis> LogAxis()
@@ -128,6 +134,16 @@ namespace
 	{
 		std::vector<float> spectrum(binCount, 1.0f);
 		AddHill(spectrum, top, { 50.0f, 95.0f, 100.0f, 99.0f, 60.0f });
+		return spectrum;
+	}
+
+	// A floor of 1, a hill 40 dB over it at loud and one 18.4 dB under that at quiet. The quiet one's valley on the loud
+	// one's side is 6, so it rises 6 over it: prominent enough for MIN_PROMINENCE at either axis.
+	std::vector<float> LoudAndQuiet(size_t binCount, size_t loud, size_t quiet)
+	{
+		std::vector<float> spectrum(binCount, 1.0f);
+		AddHill(spectrum, loud, { 50.0f, 100.0f, 50.0f });
+		AddHill(spectrum, quiet, { 6.0f, 12.0f, 6.0f });
 		return spectrum;
 	}
 
@@ -236,6 +252,56 @@ TEST_CASE("PeakExtractor: a peak's score doesn't depend on the spectrum far from
 	REQUIRE(before.size() == 1);
 	REQUIRE(after.size() == 1);
 	CHECK(after[0].Score == doctest::Approx(before[0].Score).epsilon(1e-5));
+}
+
+TEST_CASE("PeakExtractor: a peak far under a louder one within NEIGHBOUR_SPAN is dropped")
+{
+	// A3, and a peak 18.4 dB under it one or two semitones above (3 or 6 bins at 36 an octave). The quiet one clears every
+	// other gate, so only the neighbour rule can drop it, and that is off by default.
+	struct Case
+	{
+		const char* Name;
+		size_t QuietBin;
+		float Span;
+		float Db;
+		bool QuietKept;
+	};
+	const std::vector<Case> cases = {
+		{ "off by default", A3_BIN + 3, 0.0f, 0.0f, true },
+		{ "a semitone up, more than 15 dB under", A3_BIN + 3, 1.5f, 15.0f, false },
+		{ "a semitone up, less than 20 dB under", A3_BIN + 3, 1.5f, 20.0f, true },
+		{ "a semitone up, outside a 0.75 st span", A3_BIN + 3, 0.75f, 15.0f, true },
+		{ "two semitones up, outside a 1.5 st span", A3_BIN + 6, 1.5f, 15.0f, true },
+		{ "two semitones up, inside a 2.5 st span", A3_BIN + 6, 2.5f, 15.0f, false },
+	};
+
+	for (const Case& c : cases)
+	{
+		CAPTURE(c.Name);
+		nlohmann::json settings = { { "SCORE_THRESHOLD", 0.0f } };
+		if (c.Span > 0.0f)
+		{
+			settings["NEIGHBOUR_SPAN"] = c.Span;
+			settings["NEIGHBOUR_DB"] = c.Db;
+		}
+		const std::vector<Adagio::Peak> peaks = PeaksOf(LogAxis(), LoudAndQuiet(150, A3_BIN, c.QuietBin), settings);
+		CHECK(HasPeakNear(peaks, A3_HZ));
+		CHECK(peaks.size() == (c.QuietKept ? 2 : 1));
+	}
+}
+
+TEST_CASE("PeakExtractor: NEIGHBOUR_SPAN is in semitones on a linear axis too")
+{
+	// A4 at bin 440 of a 1 Hz axis, and the quiet peak a semitone up, at 466 Hz, 26 bins away.
+	const nlohmann::json off = { { "SCORE_THRESHOLD", 0.0f } };
+	const nlohmann::json on = { { "SCORE_THRESHOLD", 0.0f }, { "NEIGHBOUR_SPAN", 1.5f }, { "NEIGHBOUR_DB", 15.0f } };
+	const nlohmann::json narrow = { { "SCORE_THRESHOLD", 0.0f }, { "NEIGHBOUR_SPAN", 0.75f }, { "NEIGHBOUR_DB", 15.0f } };
+
+	CHECK(PeaksOf(LinearAxis(), LoudAndQuiet(1000, 440, 466), off).size() == 2);
+	const std::vector<Adagio::Peak> dropped = PeaksOf(LinearAxis(), LoudAndQuiet(1000, 440, 466), on);
+	REQUIRE(dropped.size() == 1);
+	CHECK(dropped[0].Frequency == doctest::Approx(440.0f).epsilon(1e-4));
+	CHECK(PeaksOf(LinearAxis(), LoudAndQuiet(1000, 440, 466), narrow).size() == 2);
 }
 
 TEST_CASE("AnalysisUtils::HigherValley finds the higher of a peak's two valleys")

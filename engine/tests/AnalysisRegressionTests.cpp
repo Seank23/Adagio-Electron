@@ -1384,13 +1384,53 @@ namespace
 		return pipeline;
 	}
 
-	std::unique_ptr<Adagio::AnalysisPipeline> ConstantQAtStrength(float strength)
+	// constantQ as the engine builds it, cut short after the named stage: the spectrum as that stage leaves it.
+	std::unique_ptr<Adagio::AnalysisPipeline> ConstantQThrough(std::string_view lastStage)
 	{
-		std::unique_ptr<Adagio::AnalysisPipeline> pipeline = BuiltInPipeline(ConstantQPipeline);
-		std::string error;
-		REQUIRE(pipeline->SetSetting(std::string(Adagio::CQTHarmonicSuppressor::Name), "STRENGTH", strength, error));
+		Adagio::PipelineStore store(std::filesystem::path{});
+		store.Load();
+		const Adagio::PipelineDefinition* builtIn = store.Find(ConstantQPipeline);
+		REQUIRE(builtIn != nullptr);
+		Adagio::PipelineDefinition definition = *builtIn;
+		const auto last = std::find_if(definition.Stages.begin(), definition.Stages.end(), [lastStage](const Adagio::StageEntry& entry)
+		{
+			return entry.StageID == lastStage;
+		});
+		REQUIRE(last != definition.Stages.end());
+		definition.Stages.erase(last + 1, definition.Stages.end());
+
+		std::vector<std::string> warnings;
+		std::unique_ptr<Adagio::AnalysisPipeline> pipeline = Adagio::AnalysisService::BuildPipeline(definition, warnings);
+		CHECK(warnings.empty());
 		return pipeline;
 	}
+
+	// constantQ with some of the suppressor's settings changed, as a user would change them.
+	std::unique_ptr<Adagio::AnalysisPipeline> ConstantQWithSuppressor(const nlohmann::json& settings)
+	{
+		std::unique_ptr<Adagio::AnalysisPipeline> pipeline = BuiltInPipeline(ConstantQPipeline);
+		for (const auto& [key, value] : settings.items())
+		{
+			std::string error;
+			REQUIRE(pipeline->SetSetting(std::string(Adagio::CQTHarmonicSuppressor::Name), key, value, error));
+		}
+		return pipeline;
+	}
+
+	std::unique_ptr<Adagio::AnalysisPipeline> ConstantQAtStrength(float strength)
+	{
+		return ConstantQWithSuppressor({ { "STRENGTH", strength } });
+	}
+
+	// The suppressor expecting the series these tests build, whose partials fall as 1/k: 6 dB an
+	// octave. constantQ's default of 12, calibrated on recordings, expects a 1/k series' 3rd
+	// harmonic 13 dB under its root rather than the 9.5 it stands at, lowers it only about 2.6 dB,
+	// and leaves the note.
+	const nlohmann::json OneOverK = { { "ROLLOFF_DB", 6.0f } };
+
+	// The suppressor told to take every partial of an 8-partial 1/k tone, octaves included.
+	// constantQ itself takes fewer and leaves the octaves alone, which a sung line often doubles.
+	const nlohmann::json EveryHarmonic = { { "HARMONICS", 7 }, { "SUPPRESS_OCTAVES", "Yes" }, { "ROLLOFF_DB", 6.0f } };
 
 	// How many frames hold one of the notes.
 	size_t FramesWithNote(const std::vector<std::vector<Adagio::Note>>& frames, const std::set<int>& midi)
@@ -1413,37 +1453,39 @@ namespace
 
 TEST_CASE("CQTHarmonicSuppressor: through constantQ, C3 with 8 harmonics loses its harmonics")
 {
-	// Without the stage, PeakExtractor reports every harmonic of C3 as a note of its own. With it,
-	// none is left, and C3 stays in every frame. The frame isn't C3 alone: constantQ's loose peak
-	// picking also keeps a D3, about two semitones over C3, in nearly every frame with or without
-	// the stage, and that is no harmonic.
+	// Without the stage, PeakExtractor reports every harmonic of C3 as a note of its own. With it
+	// set to take all seven, none is left, and C3 stays in every frame. The transform also leaves
+	// a side peak at D3, about two semitones over C3 and 44 dB under it, which no series explains:
+	// constantQ's neighbour gate (2.5 semitones, 10 dB) drops it.
 	const std::vector<float> signal = Synthesize(HarmonicTone(PitchHz(48), 8), 4.0);
 	const std::set<int> harmonics = { 60, 67, 72, 76, 79, 82, 84 };
 
 	const auto without = DetectNotes(*ConstantQWithoutSuppressor(), signal);
 	CHECK(FramesWithNote(without, harmonics) == without.size());
 
-	const auto frames = DetectNotes(*BuiltInPipeline(ConstantQPipeline), signal);
+	const auto frames = DetectNotes(*ConstantQWithSuppressor(EveryHarmonic), signal);
 	REQUIRE_FALSE(frames.empty());
 	CHECK(FramesWithNote(frames, harmonics) == 0);
 	CHECK(FramesWithNote(frames, { 48 }) == frames.size());
+	CHECK(FramesWithNote(frames, { 50 }) == 0);
 }
 
 TEST_CASE("CQTHarmonicSuppressor: through constantQ, a C major triad's harmonics add no B, D or G-sharp")
 {
 	// The HDIYL failure in miniature: E3's 3rd harmonic is B4, G3's is D5, E3's 5th is G-sharp 5,
 	// and G3's 5th and E3's 6th are B5. Without the stage all four are notes in every frame. With
-	// it none is. A D4 still turns up in a few frames: the same side peak as C3's D3, two
-	// semitones over C4, which no series explains.
+	// it, expecting the 1/k series, none is. Nor is D4, the side peak two semitones over C4 that
+	// constantQ's neighbour gate drops.
 	const std::vector<float> signal = Synthesize(Mix({ HarmonicTone(PitchHz(48), 8), HarmonicTone(PitchHz(52), 8), HarmonicTone(PitchHz(55), 8) }), 4.0);
 	const std::set<int> foreign = { 71, 74, 80, 83 };
 
 	const auto without = DetectNotes(*ConstantQWithoutSuppressor(), signal);
 	CHECK(FramesWithNote(without, foreign) == without.size());
 
-	const auto frames = DetectNotes(*BuiltInPipeline(ConstantQPipeline), signal);
+	const auto frames = DetectNotes(*ConstantQWithSuppressor(OneOverK), signal);
 	REQUIRE_FALSE(frames.empty());
 	CHECK(FramesWithNote(frames, foreign) == 0);
+	CHECK(FramesWithNote(frames, { 62 }) == 0);
 	size_t missing = 0;
 	for (const std::vector<Adagio::Note>& notes : frames)
 	{
@@ -1455,10 +1497,11 @@ TEST_CASE("CQTHarmonicSuppressor: through constantQ, a C major triad's harmonics
 
 TEST_CASE("CQTHarmonicSuppressor: through constantQ, a tone as loud as C3 on its 3rd partial is kept")
 {
-	// G4 tuned exactly to C3's 3rd partial, in phase with it: 11.5 dB over C3's envelope there, so
-	// it loses only 1.4 dB and stays a note.
+	// G4 tuned exactly to C3's 3rd partial, in phase with it, so 2.5 dB over C3. C3's series expects
+	// its 3rd harmonic 9.5 dB under C3 and is credited with KEEP_DB's 6 dB more, so G4 stands 6 dB
+	// over the credit, loses only about 1.3 dB and stays a note.
 	const double c3 = PitchHz(48);
-	const auto frames = DetectNotes(*BuiltInPipeline(ConstantQPipeline), Synthesize(Mix({ HarmonicTone(c3, 8), HarmonicTone(3.0 * c3, 8) }), 4.0));
+	const auto frames = DetectNotes(*ConstantQWithSuppressor(OneOverK), Synthesize(Mix({ HarmonicTone(c3, 8), HarmonicTone(3.0 * c3, 8) }), 4.0));
 	REQUIRE_FALSE(frames.empty());
 
 	size_t missing = 0;
@@ -1472,21 +1515,22 @@ TEST_CASE("CQTHarmonicSuppressor: through constantQ, a tone as loud as C3 on its
 
 TEST_CASE("CQTHarmonicSuppressor: through constantQ, that tone 15 dB down is taken for C3's harmonic")
 {
-	// Only 3.2 dB over C3's envelope, inside KEEP_DB's 6, so C3's series is credited with all of it.
-	// A known limit of the rule, pinned so a fix shows up.
+	// With C3's own 3rd partial it is 5.8 dB under C3, under the 3.5 dB under C3 that C3's series is
+	// credited with there, so the series takes all of it. A known limit of the rule: one frame can't
+	// tell a quiet note on a harmonic from a strong harmonic. Pinned so a fix shows up.
 	const double c3 = PitchHz(48);
-	const auto frames = DetectNotes(*BuiltInPipeline(ConstantQPipeline), Synthesize(Mix({ HarmonicTone(c3, 8), HarmonicTone(3.0 * c3, 8, 0.178f) }), 4.0));
+	const auto frames = DetectNotes(*ConstantQWithSuppressor(OneOverK), Synthesize(Mix({ HarmonicTone(c3, 8), HarmonicTone(3.0 * c3, 8, 0.178f) }), 4.0));
 	REQUIRE_FALSE(frames.empty());
 
 	CHECK(FramesWithNote(frames, { 67 }) == 0);
 }
 
-TEST_CASE("CQTHarmonicSuppressor: through constantQ, a tone with only odd harmonics loses them" * doctest::should_fail())
+TEST_CASE("CQTHarmonicSuppressor: through constantQ, a tone with only odd harmonics loses them")
 {
-	// A clarinet-like tone. Each odd harmonic's neighbours are even ones, which are empty, so its
-	// envelope is the noise and nothing is credited to the series: G4, E5 and B-flat 5 stay. A
-	// known limit of the rule; the decoration goes when a change fixes it.
-	const auto frames = DetectNotes(*BuiltInPipeline(ConstantQPipeline), Synthesize(Tone(PitchHz(48), 8, [](int k) { return k % 2 == 1 ? 1.0f / k : 0.0f; }), 4.0));
+	// A clarinet-like tone. Each odd harmonic's neighbours are even ones, which are empty, so while
+	// a harmonic's expected level came from its neighbours nothing was credited to the series and
+	// G4, E5 and B-flat 5 stayed. Expected from the root, each is explained.
+	const auto frames = DetectNotes(*ConstantQWithSuppressor(EveryHarmonic), Synthesize(Tone(PitchHz(48), 8, [](int k) { return k % 2 == 1 ? 1.0f / k : 0.0f; }), 4.0));
 	REQUIRE_FALSE(frames.empty());
 
 	CHECK(FramesWithNote(frames, { 67, 76, 82 }) == 0);
@@ -1494,19 +1538,13 @@ TEST_CASE("CQTHarmonicSuppressor: through constantQ, a tone with only odd harmon
 
 TEST_CASE("CQTHarmonicSuppressor: the spectrum leaves constantQ as the suppressor left it")
 {
-	// The view draws the pipeline's final Magnitudes, so it shows the suppressor's output, and no
-	// stage after the suppressor writes it.
+	// The view draws the pipeline's final Magnitudes, so it shows the suppressor's output, at
+	// constantQ's settings for it, and no stage after the suppressor writes it.
 	const std::vector<float> signal = Synthesize(Mix({ HarmonicTone(PitchHz(48), 8), HarmonicTone(PitchHz(52), 8), HarmonicTone(PitchHz(55), 8) }), 1.0);
 	const Adagio::AudioFrame frame = FrameAt(signal, signal.size() / 2, 4096);
 
-	Adagio::AnalysisPipeline transform;
-	transform.AddStage(std::make_unique<Adagio::CQTProcessor>());
-	const std::unique_ptr<Adagio::AnalysisResult> raw = transform.ProcessFrame(frame);
-
-	Adagio::AnalysisPipeline shaped;
-	shaped.AddStage(std::make_unique<Adagio::CQTProcessor>());
-	shaped.AddStage(std::make_unique<Adagio::CQTHarmonicSuppressor>());
-	const std::unique_ptr<Adagio::AnalysisResult> expected = shaped.ProcessFrame(frame);
+	const std::unique_ptr<Adagio::AnalysisResult> raw = ConstantQThrough(Adagio::CQTProcessor::Name)->ProcessFrame(frame);
+	const std::unique_ptr<Adagio::AnalysisResult> expected = ConstantQThrough(Adagio::CQTHarmonicSuppressor::Name)->ProcessFrame(frame);
 	const std::unique_ptr<Adagio::AnalysisResult> actual = BuiltInPipeline(ConstantQPipeline)->ProcessFrame(frame);
 
 	const kfr::univector<float>& want = expected->Context->Magnitudes;

@@ -488,11 +488,11 @@ namespace Adagio
 				.Stages = {
 					BuiltInStage<CQTProcessor>(),
 					BuiltInStage<CQTHarmonicSuppressor>(),
-					BuiltInStage<PeakExtractor>({ .MAX_FREQ = 1000.0f, .MIN_PROMINENCE = 0.3f, .MIN_SNR_DB = 0.0f, .MIN_SEMITONE_DISTANCE = 0.75f, .SCORE_THRESHOLD = 0.0f }),
-					BuiltInStage<PresenceFilter>({ .OCTAVE_HOLD = 0.7f }),
+					BuiltInStage<PeakExtractor>({ .MAX_FREQ = 1000.0f, .MIN_PROMINENCE = 1.0f, .MIN_SNR_DB = 4.5f, .MIN_SEMITONE_DISTANCE = 0.75f, .NEIGHBOUR_SPAN = 2.5f, .NEIGHBOUR_DB = 10.0f, .SCORE_THRESHOLD = 0.0f }),
+					BuiltInStage<PresenceFilter>({ .OCTAVE_HOLD = 1.0f }),
 					BuiltInStage<NoteDetector>({ .ERROR_THRESHOLD = 50.0f }),
 					BuiltInStage<KeyDetector>({ .ROLLING_WINDOW = 50.0f, .ALGORITHM = "Scale Match" }),
-					BuiltInStage<ChordPredictor>({ .ROLLING_WINDOW = 0.65f, .SCORE_THRESHOLD = 0.06f })
+					BuiltInStage<ChordPredictor>({ .ROLLING_WINDOW = 0.5f, .SCORE_THRESHOLD = 0.07f })
 				}
 			}
 		};

@@ -9,15 +9,16 @@ namespace Adagio
 {
 	struct CQTHarmonicSuppressorSettings
 	{
-		int HARMONICS = 7;
-		int MATCH_CENTS = 30;
+		int HARMONICS = 4;
+		int MATCH_CENTS = 8;
+		float ROLLOFF_DB = 12.0f;
 		float KEEP_DB = 6.0f;
 		float STRENGTH = 1.0f;
-		float ROOT_DB = 12.0f;
-		std::string SUPPRESS_OCTAVES = "Yes";
+		float ROOT_DB = 24.0f;
+		std::string SUPPRESS_OCTAVES = "No";
 
 
-		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(CQTHarmonicSuppressorSettings, HARMONICS, MATCH_CENTS, KEEP_DB, STRENGTH, ROOT_DB, SUPPRESS_OCTAVES)
+		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(CQTHarmonicSuppressorSettings, HARMONICS, MATCH_CENTS, ROLLOFF_DB, KEEP_DB, STRENGTH, ROOT_DB, SUPPRESS_OCTAVES)
 	};
 
 	class CQTHarmonicSuppressor : public ConfigurableStage<CQTHarmonicSuppressorSettings>
@@ -47,6 +48,7 @@ namespace Adagio
 				if (!AnalysisUtils::IsLocalMax(suppressed, k) || suppressed[k] < floorMagnitude)
 					continue;
 				float freq = context->FreqAxis->BinToHz(AnalysisUtils::ParabolicInterpolation(suppressed, k));
+				float rootLevel = suppressed[k];
 
 				for (int h = 1; h <= m_Settings.HARMONICS; h++)
 				{
@@ -55,10 +57,8 @@ namespace Adagio
 					int peakBin = NearestPeak(context, suppressed, freq * (h + 1));
 					if (peakBin == -1)
 						continue;
-					float below = LevelNear(context, original, freq * h);
-					float above = LevelNear(context, original, freq * (h + 2));
-					float envelope = above < 0.0f ? below : AnalysisUtils::GeometricMean({ below, above });
-					float credit = envelope * std::pow(10.0f, m_Settings.KEEP_DB / 20.0f);
+					float creditDb = m_Settings.KEEP_DB - m_Settings.ROLLOFF_DB * std::log2((float)(h + 1));
+					float credit = rootLevel * std::pow(10.0f, creditDb / 20.0f);
 					float residual = std::sqrt(std::max(0.0f, suppressed[peakBin] * suppressed[peakBin] - credit * credit));
 					Attenuate(suppressed, peakBin, residual);
 				}
@@ -87,6 +87,13 @@ namespace Adagio
 					"unit": "\u00a2",
 					"min": 5,
 					"max": 50
+				},
+				"ROLLOFF_DB": {
+					"name": "Harmonic Rolloff",
+					"type": "float",
+					"unit": "dB/oct",
+					"min": 0.0,
+					"max": 24.0
 				},
 				"KEEP_DB": {
 					"name": "Keep Threshold",
@@ -141,20 +148,6 @@ namespace Adagio
 				}
 			}
 			return best;
-		}
-
-		float LevelNear(AnalysisContext* context, const kfr::univector<float>& spectrum, float freq)
-		{
-			float bin = context->FreqAxis->HzToFractionalBin(freq);
-			if (bin < 0 || bin >= spectrum.size() - 1)
-				return -1.0f;
-
-			float lower = context->FreqAxis->HzToFractionalBin(freq * std::pow(2.0f, -m_Settings.MATCH_CENTS / 1200.0f));
-			float higher = context->FreqAxis->HzToFractionalBin(freq * std::pow(2.0f, m_Settings.MATCH_CENTS / 1200.0f));
-			int roundedBin = (int)std::round(bin);
-			int first = std::max(0, std::min((int)std::ceil(lower), roundedBin - 1));
-			int last = std::min((int)spectrum.size() - 1, std::max((int)std::floor(higher), roundedBin + 1));
-			return *std::max_element(spectrum.begin() + first, spectrum.begin() + last + 1);
 		}
 
 		void Attenuate(kfr::univector<float>& spectrum, int localMaxBin, float residual)

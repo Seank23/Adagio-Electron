@@ -19,11 +19,14 @@ namespace Adagio
 		float MIN_PROMINENCE = 1.5f;
 		float MIN_SNR_DB = 6.0f;
 		float MIN_SEMITONE_DISTANCE = 0.5f;
+		// A peak more than NEIGHBOUR_DB under a louder one within NEIGHBOUR_SPAN of it is dropped. 0 turns it off.
+		float NEIGHBOUR_SPAN = 0.0f;
+		float NEIGHBOUR_DB = 20.0f;
 		int MAX_PEAKS = 16;
 		float SCORE_THRESHOLD = 0.25f;
 		std::string USE_INTERP_BINS = "Yes";
 
-		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(PeakExtractorSettings, MIN_FREQ, MAX_FREQ, MIN_PROMINENCE, MIN_SNR_DB, MIN_SEMITONE_DISTANCE, MAX_PEAKS, SCORE_THRESHOLD, USE_INTERP_BINS)
+		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(PeakExtractorSettings, MIN_FREQ, MAX_FREQ, MIN_PROMINENCE, MIN_SNR_DB, MIN_SEMITONE_DISTANCE, NEIGHBOUR_SPAN, NEIGHBOUR_DB, MAX_PEAKS, SCORE_THRESHOLD, USE_INTERP_BINS)
 	};
 
 	class PeakExtractor : public ConfigurableStage<PeakExtractorSettings>
@@ -53,6 +56,9 @@ namespace Adagio
 			const float minSnrDb = m_Settings.MIN_SNR_DB;
 			const float scoreThreshold = m_Settings.SCORE_THRESHOLD;
 			const std::string useInterpolatedBins = m_Settings.USE_INTERP_BINS;
+			const float neighbourSpan = m_Settings.NEIGHBOUR_SPAN;
+			// In the spectrum's own dB, which an HPS product multiplies by Harmonics + 1, as MIN_SNR_DB divides it back.
+			const float neighbourRatio = std::pow(10.0f, m_Settings.NEIGHBOUR_DB * (float)(context->Harmonics + 1) / 20.0f);
 
 			const float sampleRate = static_cast<float>(context->Frame.SampleRate);
 			const FrequencyAxis& axis = *context->FreqAxis;
@@ -97,25 +103,49 @@ namespace Adagio
 				float score;
 			};
 
+			auto isLocalMax = [&spectrum](size_t i)
+			{
+				return spectrum[i] > spectrum[i - 1] && spectrum[i] >= spectrum[i + 1];
+			};
+
+			auto topOf = [&](size_t i) -> InterpolatedPeak
+			{
+				if (useInterpolatedBins == "Yes" && isLogAxis)
+					return AnalysisUtils::LogParabolicPeak(spectrum, (int)i);
+				if (useInterpolatedBins == "Yes")
+					return { AnalysisUtils::ParabolicInterpolation(spectrum, (int)i), spectrum[i] };
+				return { (float)i, spectrum[i] };
+			};
+
+			// Whether another local maximum within neighbourSpan of the peak stands more than NEIGHBOUR_DB over it.
+			auto hasLouderNeighbour = [&](size_t peak, float freq, float height)
+			{
+				const float span = std::pow(2.0f, neighbourSpan / 12.0f);
+				const int first = std::max(1, (int)std::floor(axis.HzToFractionalBin(freq / span)));
+				const int last = std::min((int)bins - 2, (int)std::ceil(axis.HzToFractionalBin(freq * span)));
+				for (int j = first; j <= last; j++)
+				{
+					if (j == (int)peak || !isLocalMax((size_t)j))
+						continue;
+					const InterpolatedPeak other = topOf((size_t)j);
+					if (other.Magnitude > height * neighbourRatio && std::abs(12.0f * std::log2(axis.BinToHz(other.Bin) / freq)) <= neighbourSpan)
+						return true;
+				}
+				return false;
+			};
+
 			std::vector<PeakCandidate> candidates;
 			for (size_t i = startBin; i <= endBin; ++i)
 			{
 				// Fast local-maximum pre-check before computing the median
-				if (!(spectrum[i] > spectrum[i - 1] && spectrum[i] >= spectrum[i + 1]))
+				if (!isLocalMax(i))
 					continue;
 
 				const size_t halfWidth = halfWidthAt(i);
 
-				float bin = (float)i;
-				float height = spectrum[i];
-				if (useInterpolatedBins == "Yes" && isLogAxis)
-				{
-					const InterpolatedPeak top = AnalysisUtils::LogParabolicPeak(spectrum, (int)i);
-					bin = top.Bin;
-					height = top.Magnitude;
-				}
-				else if (useInterpolatedBins == "Yes")
-					bin = AnalysisUtils::ParabolicInterpolation(spectrum, (int)i);
+				const InterpolatedPeak top = topOf(i);
+				const float bin = top.Bin;
+				const float height = top.Magnitude;
 
 				// Prominence: how far this peak rises above its immediate neighbours. On a log axis they sit on its shoulders, higher
 				// the further the note is from a bin, so there it is measured down to the valleys instead.
@@ -153,6 +183,9 @@ namespace Adagio
 
 				const float freq = axis.BinToHz(bin);
 				if (freq < minFreq || freq > maxFreq)
+					continue;
+
+				if (neighbourSpan > 0.0f && hasLouderNeighbour(i, freq, height))
 					continue;
 
 				candidates.push_back({ i, freq, height, height, prominence, floorDb, 0.0f });
@@ -275,6 +308,20 @@ namespace Adagio
 					"unit": "st",
 					"min": 0.25,
 					"max": 3.0
+				},
+				"NEIGHBOUR_SPAN": {
+					"name": "Neighbour Span",
+					"type": "float",
+					"unit": "st",
+					"min": 0.0,
+					"max": 3.0
+				},
+				"NEIGHBOUR_DB": {
+					"name": "Max Depth Under Neighbour",
+					"type": "float",
+					"unit": "dB",
+					"min": 0.0,
+					"max": 60.0
 				},
 				"MAX_PEAKS": {
 					"name": "Max Peaks",
