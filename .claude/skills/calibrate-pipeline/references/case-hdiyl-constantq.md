@@ -83,3 +83,137 @@ reproduced 0.8535 exactly. CLAUDE.md and CHANGELOG [Unreleased] describe them.
 
 **A second track should start from these defaults** and check above all MAX_FREQ (song range), ERROR_THRESHOLD (vibrato)
 and the chord threshold (note density), the three most likely to be specific to this recording.
+
+## Recalibration with CQTHarmonicSuppressor (2026-11-24/25)
+
+Two things had changed since the first run. constantQ gained `CQTHarmonicSuppressor` between CQTProcessor and
+PeakExtractor. PeakExtractor was reworked: on a log axis it measures prominence down to the higher valley with a dB
+parabola, every gate and score term is a ratio to the peak's local floor, and `MIN_SNR` became `MIN_SNR_DB`, with
+constantQ's overlay at 0. The track, truth, grid and engine (8 kHz / 8192 / 64) were the same, and A4 stayed 441
+(`tuning.py` said 442; 442 scored the same). The run took 58 iterations, stopping at the user's request, and found
+best 0.861. Real-time playback of that config also scored 0.861. Runs 50-58 used 32 steps a round trip: that removed the ping timeouts but doubled the run time
+(~205 s against ~105 s).
+
+### What the suppressor does on this track
+
+| Run | Config | Total | Melody | Precision | Chord | Key | n/f |
+|---|---|---|---|---|---|---|---|
+| 1 | constantQ defaults (suppressor at its defaults) | 0.752 | 0.683 | 0.655 | 0.725 | 0.878 | 11.1 |
+| 2 | suppressor off (STRENGTH 0) | 0.852 | 0.904 | 0.752 | 0.750 | 0.873 | 16.1 |
+| 7 | off + MIN_SNR_DB 3 | 0.857 | 0.900 | 0.770 | 0.769 | 0.877 | 15.2 |
+| 26 | MIN_SNR_DB 3 + suppressor octaves No, HARMONICS 4, KEEP_DB 3, ROOT_DB 24, MATCH_CENTS 8 | 0.860 | 0.886 | 0.773 | 0.785 | 0.922 | 14.9 |
+| 50 | 26 with KEEP_DB 6 (default), OCTAVE_HOLD 1.0, chord window 0.5 s | **0.861** | 0.884 | 0.773 | 0.792 | 0.924 | 14.9 |
+
+- **At its defaults it removes the melody.** Melody exact fell 80% → 25% and other octave rose to 63%. With octaves
+  on, a sung note an octave above a chord tone is "explained" and taken out, and so is a sung 5th over the chord's root
+  (3rd harmonic). `SUPPRESS_OCTAVES No` alone gave 0.809, and every config with octaves on lost 0.015 or more.
+- **The spike test can't tell a chord tone from a harmonic.** It credits harmonic n with the level at (n±1)·f, and in
+  chordal music those are chord tones: the root's octaves and the 5th. Comparing run 7 with run 17 (the suppressor on),
+  the melody lost is mostly C5 over an F2/F3/C4 voicing (82% → 63%) and F4 (94% → 79%).
+- **The tuning tolerance is what spares the vocal.** At MIN_SNR_DB 3, MATCH_CENTS 30 → 15 → 8 raised melody
+  0.863 → 0.878 → 0.886 and the total 0.851 → 0.858 → 0.860. Vibrato keeps a sung note off the exact harmonic, while an
+  instrument's harmonic sits on it. At 5 the melody rose again (0.891), but chord and key fell, for 0.857.
+- **It needs an SNR gate to do anything.** With MIN_SNR_DB 0, PeakExtractor fills its 16 slots every frame. A
+  harmonic the suppressor only lowers is still a local maximum, and freed slots fill with low clutter (B1, E2, G♭2).
+  Precision didn't move until a gate was set.
+- **What it buys is labels, not notes.** Precision is the same as with it off at the same gate (0.773 vs 0.770). 3rd
+  harmonics fell from 35% to 31% of false notes (F4 1729 → 1383, D5 1503 → 1137). Key rose 0.877 → 0.924 (E♭ major
+  83% → 92% of frames) and chord 0.769 → 0.792, for 0.016 of melody. The net is +0.004.
+- Every other suppressor setting sat on a plateau (0.855-0.8605): HARMONICS 2 or 7, KEEP_DB 0/3/6, ROOT_DB 18/24/30,
+  STRENGTH 0.5.
+
+### Other settings
+
+- **PeakExtractor `MIN_SNR_DB`**: 0 → 3 dB (+0.005, with the suppressor off). 4.5 scored 0.852, 6 scored 0.851 and 10
+  scored 0.821. The reworked gates trade melody for precision with F1 flat at ~0.85. `MIN_PROMINENCE` 0.6 or 1 and
+  `SCORE_THRESHOLD` 0.05 scored within 0.002, with a better F1 (0.845-0.853) and fewer notes. They are the cleaner
+  alternatives. `MAX_PEAKS` 12 cost 0.005 and 20 tied (more notes, lower precision). `MIN_PROMINENCE` 3,
+  `SCORE_THRESHOLD` 0.2, `MIN_SEMITONE_DISTANCE` 1.0 and `MAX_FREQ` 1200 (key 0.84) were worse, and
+  `MIN_SEMITONE_DISTANCE` 0.6 and A4 442 tied.
+- **PresenceFilter `OCTAVE_HOLD`** 0.7 → 1.0 s (the schema's maximum) and **ChordPredictor `ROLLING_WINDOW`**
+  0.65 → 0.5 s: +0.0001 each and +0.0004 together, within noise. The chord threshold stayed at 0.06 (0.05 and 0.08 were worse).
+  `PRESENCE_WINDOW` 0.15 and 0.3, and `ERROR_THRESHOLD` 40, were worse. `MASK_ENABLED` only shapes the view, so it
+  scored the same.
+- Not revisited, for lack of runs: CQTProcessor (nothing beat its defaults last time) and the engine frame.
+
+### Why it stops at ~0.86
+
+The false notes are a third each: 3rd harmonics (31%), a semitone from a real note (30%) and unexplained (32%). The
+commonest low ones, E2, G♭2 and B1, sit a semitone from the bass line; some are probably the record's bass fills, which
+the PVG score doesn't have. The suppressor reaches only the 3rd harmonics, and only partly. Pipeline changes, by
+expected gain:
+
+1. **Model a harmonic's expected level from its own root**, not from (n±1)·f. For example, the root's level less a
+   per-harmonic rolloff, or a template fitted to the series' unshared harmonics. That stops chord tones counting as
+   evidence, so the 5th over the root survives with MATCH_CENTS wider than 8.
+2. **Semitone leakage**: compare each peak with the peaks within ±1.5 semitones and drop one well below a louder
+   neighbour, where today it only has to rise above its valley. This was also item 2 of the first run.
+3. The ChordPredictor, key and event-size items above still apply.
+
+## After the two fixes, and fewer notes (2026-11-25)
+
+The user had both fixes above built: the suppressor now credits a harmonic from its own root (`ROLLOFF_DB`, dB an
+octave, replacing the (n±1)·f envelope), and PeakExtractor drops a peak more than `NEIGHBOUR_DB` under another local
+maximum within `NEIGHBOUR_SPAN` semitones (off by default). Runs 60-108 tested them, then the user asked for 10-12 notes
+a frame (from ~15) at the same accuracy. Runs 50-59 above used the old rule, so runs from 60 on are not comparable with
+them on the suppressor's settings.
+
+| Run | Config | Total | Melody | Precision | Chord | Key | n/f |
+|---|---|---|---|---|---|---|---|
+| 50 | old rule, best before | 0.861 | 0.884 | 0.773 | 0.792 | 0.924 | 14.9 |
+| 60 | run 50's settings, new rule (ROLLOFF_DB 6) | 0.856 | 0.882 | 0.769 | 0.784 | 0.904 | 14.9 |
+| 67 | suppressor off | 0.857 | 0.900 | 0.770 | 0.766 | 0.877 | 15.5 |
+| 79 | ROLLOFF_DB 12, NEIGHBOUR 2 st / 15 dB | **0.860** | 0.880 | 0.779 | 0.791 | 0.921 | 14.8 |
+| 91 | 79 + MIN_PROMINENCE 1, NEIGHBOUR_DB 10 | 0.855 | 0.852 | 0.831 | 0.786 | 0.915 | 12.2 |
+| 102 | 91 + MIN_SNR_DB 4.5 (best at 10-12 n/f) | 0.852 | 0.847 | 0.835 | 0.785 | 0.906 | 11.8 |
+
+Real-time playback of run 102 scored 0.853 at 11.9 n/f. Its settings are in
+`examples/how-deep-is-your-love/best-r102-fewer-notes.json`; `best.json` still holds run 50.
+
+### What the fixes did
+
+- **Root-based credit: no gain here.** At MATCH_CENTS 8 it reports almost the same notes as the old rule (melody exact
+  78% either way); key and chord came out a little lower (0.904 against 0.924), within the noise of the key column.
+  Every suppressor setting sat on 0.854-0.858: ROLLOFF_DB 3/6/9/12, KEEP_DB 3/6/9, ROOT_DB 12/18/24, HARMONICS 2/4/7,
+  MATCH_CENTS 5. ROOT_DB no longer matters, as expected: a quiet root now predicts little.
+- **MATCH_CENTS still can't widen.** 15 scored 0.849 and 30 0.832, with melody and chord falling as before, and ROLLOFF_DB
+  18 with MATCH_CENTS 15 recovered the melody (0.888) but not the chord (0.770, 0.857). The sung notes lost at 30¢
+  (C5 82% → 41%, F4 94% → 73% of frames) sit on the 3rd harmonic of a loud accompaniment note (F3, which is itself the
+  bass's 2nd harmonic), so they are under the level even a root-based model predicts. Vibrato is still what spares them.
+  `SUPPRESS_OCTAVES` Yes still cost 0.017.
+- **Neighbour gate: small but real.** 2 semitones / 15 dB gave +0.003 (run 79, precision +0.005, key +0.02); 1.5 / 20
+  gave +0.002. It is the cheapest way to cut notes: at 10 dB it removed E2, B1 and G♭2 (the leakage beside the bass)
+  almost entirely, and false notes a semitone from a real one fell from 27% to 17%.
+
+### Cutting notes per frame
+
+Each lever from run 79 (0.860, 14.8 n/f), one at a time:
+
+| Change | Total | n/f | Melody |
+|---|---|---|---|
+| NEIGHBOUR_DB 10 | 0.859 | 14.3 | 0.869 |
+| SCORE_THRESHOLD 0.05 | 0.856 | 13.6 | 0.863 |
+| MIN_PROMINENCE 1 | 0.854 | 12.6 | 0.860 |
+| MIN_SNR_DB 6 | 0.848 | 12.2 | 0.853 |
+| MAX_PEAKS 12 | 0.847 | 11.9 | 0.835 |
+| SCORE_THRESHOLD 0.1 | 0.838 | 11.1 | 0.819 |
+| MAX_PEAKS 10 | 0.835 | 10.0 | 0.803 |
+| MIN_PROMINENCE 2 | 0.824 | 9.6 | 0.798 |
+
+Every cut trades melody for precision; prominence and the neighbour gate do it most cheaply, MAX_PEAKS and
+SCORE_THRESHOLD worst (they drop the vocal's low-scoring peaks first). Stacking prominence 1, the gate at 10 dB and
+MIN_SNR_DB 4.5 reached 11.8 n/f for 0.008. Below ~11 the loss steepens (MAX_PEAKS 12 on top: 0.850 at 11.2;
+prominence 1.25: 0.848 at 11.3). The chord threshold did not want to rise with fewer notes (0.07: −0.002, 0.08:
+−0.006), and PRESENCE_WINDOW 0.15 brought back melody but also notes (12.5).
+
+`MAX_FREQ` 850, just above the highest sung note, scored 0.864 (A5 and B♭5 are common false notes), but it follows this
+song's range and isn't a candidate default.
+
+On run 102 the false notes are now 3rd harmonics 42%, unexplained 34%, a semitone from a real note 17%, 5th harmonics 7%.
+The 3rd harmonics are the next thing to fix, and the root-based rule does not reach them at the tolerance the vocal needs.
+
+### Made constantQ's defaults, with Take On Me (2026-11-25)
+
+After the second track, constantQ's defaults became R102 with NEIGHBOUR_SPAN 2.5 and a chord threshold of 0.07, the
+values that suit both songs. `case-takeonme-constantq.md` has the table of where they disagreed. This track's own best
+(run 50, `best.json`) and its 10-12-notes best (run 102, `best-r102-fewer-notes.json`) are unchanged.

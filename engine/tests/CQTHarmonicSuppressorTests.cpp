@@ -1,4 +1,5 @@
-// CQTHarmonicSuppressor on hand-built spectra, against the rule in HARMONIC-SUPPRESSOR-PLAN.md.
+// CQTHarmonicSuppressor on hand-built spectra, against the rule in HARMONIC-SUPPRESSOR-PLAN.md, with each harmonic's
+// expected level taken from its root: ROLLOFF_DB an octave under it.
 //
 // The axis is the constantQ pipeline's: 36 bins an octave, here from C2, so C3 is bin 36 and
 // harmonic n of a note lies 36·log2(n) bins above it. Every hill is a parabola three bins wide
@@ -74,6 +75,14 @@ namespace
 			AddHill(spectrum, (float)NearestBin(rootBin, k), 1.0f / (float)k);
 	}
 
+	// The settings these cases are worked out for, not the stage's defaults, which are calibrated on recordings and
+	// would leave most of these series alone (4 harmonics, no octaves, 8 cents, a root 24 dB up, 12 dB an octave).
+	// A case's own settings go over them.
+	const nlohmann::json CaseSettings = {
+		{ "HARMONICS", 7 }, { "MATCH_CENTS", 30 }, { "ROLLOFF_DB", 6.0f }, { "KEEP_DB", 6.0f },
+		{ "STRENGTH", 1.0f }, { "ROOT_DB", 12.0f }, { "SUPPRESS_OCTAVES", "Yes" }
+	};
+
 	kfr::univector<float> Suppress(const kfr::univector<float>& spectrum, const nlohmann::json& settings = nlohmann::json::object())
 	{
 		Adagio::AudioFrame frame;
@@ -83,8 +92,10 @@ namespace
 		context.FreqAxis = std::make_unique<Adagio::LogFrequencyAxis>(C2Hz(), BINS_PER_OCTAVE);
 		context.Magnitudes = spectrum;
 
+		nlohmann::json merged = CaseSettings;
+		merged.update(settings);
 		Adagio::CQTHarmonicSuppressor stage;
-		stage.ApplySettings(settings);
+		stage.ApplySettings(merged);
 		stage.Execute(&context);
 
 		// The stage shapes the spectrum and nothing else: the bin count and the axis stay as they came.
@@ -140,6 +151,19 @@ namespace
 		}
 	}
 
+	// What a root's series is credited with at harmonic n: its level less ROLLOFF_DB an octave, plus KEEP_DB.
+	float Credit(float rootLevel, int n, float rolloffDb = 6.0f, float keepDb = 6.0f)
+	{
+		return rootLevel * std::pow(10.0f, (keepDb - rolloffDb * std::log2((float)n)) / 20.0f);
+	}
+
+	// What is left of a harmonic the series is credited with credit for, taken out in power: sqrt(L² − credit²), and
+	// never under the floor its hill stands on.
+	float Residual(float level, float credit)
+	{
+		return std::max(FLOOR, std::sqrt(std::max(0.0f, level * level - credit * credit)));
+	}
+
 	// The stage only ever lowers a bin.
 	void CheckNothingRose(const kfr::univector<float>& before, const kfr::univector<float>& after)
 	{
@@ -177,9 +201,9 @@ namespace
 
 TEST_CASE("CQTHarmonicSuppressor: a 1/k series keeps only its fundamental's hill")
 {
-	// Partials 1 to 9 of C3. HARMONICS 7 explains h2 to h8, each at or under the geometric mean
-	// of its neighbours and so well inside KEEP_DB's 6 dB, so each becomes the floor between its
-	// valleys. h9 lies beyond HARMONICS; it is there to give h8 its upper neighbour.
+	// Partials 1 to 9 of C3. HARMONICS 7 explains h2 to h8. At ROLLOFF_DB's 6 dB an octave each is
+	// expected at about 1/n of the fundamental, its level here, and KEEP_DB's 6 dB credits the series
+	// with twice that, so each becomes the floor between its valleys. h9 lies beyond HARMONICS.
 	kfr::univector<float> before = Floor();
 	AddSeries(before, C3_BIN, 9);
 	const kfr::univector<float> after = Suppress(before);
@@ -195,13 +219,13 @@ TEST_CASE("CQTHarmonicSuppressor: a 1/k series keeps only its fundamental's hill
 
 TEST_CASE("CQTHarmonicSuppressor: a harmonic keeps only what rises above its series' credit")
 {
-	// C3's envelope at G4 is the geometric mean of C4 and C5, and KEEP_DB's 6 dB credits the
-	// series with twice that. Whatever rises further stays, taken out in power: sqrt(L² − credit²).
+	// C3's series expects G4, its 3rd harmonic, ROLLOFF_DB's 6 dB an octave under C3, and KEEP_DB's
+	// 6 dB credits the series with twice that. Whatever rises further stays, taken out in power:
+	// sqrt(L² − credit²).
 	kfr::univector<float> before = Floor();
 	AddSeries(before, C3_BIN, 9);
 	const int g4 = NearestBin(C3_BIN, 3);
-	const float envelope = std::sqrt(before[C4_BIN] * before[C5_BIN]);
-	const float credit = envelope * std::pow(10.0f, 6.0f / 20.0f);
+	const float credit = Credit(before[C3_BIN], 3);
 
 	SUBCASE("1 dB under the credit is flattened")
 	{
@@ -254,12 +278,12 @@ TEST_CASE("CQTHarmonicSuppressor: a flattened harmonic explains nothing")
 	CheckUntouched(before, after, d6);
 }
 
-TEST_CASE("CQTHarmonicSuppressor: only a peak over ROOT_DB explains others, even a stray one")
+TEST_CASE("CQTHarmonicSuppressor: a root explains only what its own level predicts")
 {
-	// C4, G4 and C5 at one level are three real notes. Under ROOT_DB a bump at C3 explains none of
-	// them. Over it, C3 is a root and G4, its 3rd harmonic, sits under the envelope C4 and C5 make.
-	// One frame can't tell that voicing from a single note, so G4 goes: the plan's close-voicing
-	// limit, pinned so a fix shows up.
+	// C4, G4 and C5 at one level are three real notes. Under ROOT_DB a bump at C3 is no root and
+	// explains none of them. Over it, C3 is a root, but its level predicts a 3rd harmonic far under
+	// G4, so G4 keeps all but a trace. When the levels at C4 and C5 made the envelope, that stray
+	// bump took G4. Only a C3 loud enough to predict G4's level takes it.
 	kfr::univector<float> before = Floor();
 	const int g4 = NearestBin(C3_BIN, 3);
 	for (int top : { C4_BIN, g4, C5_BIN })
@@ -276,6 +300,13 @@ TEST_CASE("CQTHarmonicSuppressor: only a peak over ROOT_DB explains others, even
 	SUBCASE("a bump over ROOT_DB")
 	{
 		AddHill(before, (float)C3_BIN, 2.0f * gate);
+		const kfr::univector<float> after = Suppress(before);
+		CHECK(after[g4] == doctest::Approx(Residual(before[g4], Credit(before[C3_BIN], 3))).epsilon(TOLERANCE));
+		CHECK(20.0f * std::log10(after[g4] / before[g4]) > -0.01f);
+	}
+	SUBCASE("a C3 loud enough to predict G4")
+	{
+		AddHill(before, (float)C3_BIN, 1.0f);
 		CheckFlattened(Suppress(before), g4);
 	}
 }
@@ -406,15 +437,14 @@ TEST_CASE("CQTHarmonicSuppressor: STRENGTH takes that share of one series' harmo
 
 TEST_CASE("CQTHarmonicSuppressor: below full STRENGTH a let-through harmonic explains its own series")
 {
-	// "A flattened harmonic explains nothing"'s C3 and D6, plus C3's 12th partial, G6, so G4's own series has an
-	// envelope at D6. At full strength G4 is flattened and D6 keeps its level. At 0.5 G4 keeps half
-	// its height, which still clears ROOT_DB, so G4 is a root and takes half of D6, its 3rd
-	// harmonic. With ROOT_DB over G4's half height, D6 is left alone again.
+	// "A flattened harmonic explains nothing"'s C3 and D6, with D6 quiet enough to be all G4's 3rd
+	// harmonic should G4 be a root. At full strength G4 is flattened and D6 keeps its level. At 0.5
+	// G4 keeps half its height, which still clears ROOT_DB, so G4 is a root and takes half of D6.
+	// With ROOT_DB over G4's half height, D6 is left alone again.
 	kfr::univector<float> before = Floor();
 	AddSeries(before, C3_BIN, 8);
-	AddHill(before, (float)NearestBin(C3_BIN, 12), 1.0f / 12.0f);
 	const int d6 = NearestBin(C3_BIN, 9);
-	AddHill(before, (float)d6, 0.2f);
+	AddHill(before, (float)d6, 0.08f);
 	const int g4 = NearestBin(C3_BIN, 3);
 
 	SUBCASE("full strength")
@@ -445,10 +475,9 @@ TEST_CASE("CQTHarmonicSuppressor: a harmonic two series share is lowered by each
 	AddHill(before, (float)C3_BIN, 1.0f);
 	AddHill(before, (float)C4_BIN, 0.5f);
 	AddHill(before, (float)C5_BIN, 0.25f);
-	// G3 is 21 bins over C3, and D5, its 3rd harmonic, gives it an envelope at G4.
+	// G3 is 21 bins over C3.
 	const int g3 = C3_BIN + 21;
 	AddHill(before, (float)g3, 0.6f);
-	AddHill(before, (float)NearestBin(g3, 3), 0.2f);
 	const int g4 = NearestBin(C3_BIN, 3);
 	REQUIRE(NearestBin(g3, 2) == g4);
 	AddHill(before, (float)g4, 0.3f);
@@ -463,21 +492,44 @@ TEST_CASE("CQTHarmonicSuppressor: a harmonic two series share is lowered by each
 	}
 }
 
-TEST_CASE("CQTHarmonicSuppressor: an envelope whose upper neighbour is off the axis uses the lower one")
+TEST_CASE("CQTHarmonicSuppressor: a harmonic's credit comes from its own root, not the chord tones beside it")
 {
-	// A note at bin 150 with its 2nd and 3rd partials. The 4th, h3's upper neighbour, would be at
-	// bin 222, past the axis's last bin, 216. h3's envelope is then h2 alone, so the series is
-	// credited with twice h2, and h3 goes.
+	// The HDIYL failure in miniature: a sung G4 over a C chord voiced C3, C4, C5, all as loud. The
+	// levels at C4 and C5, h2 and h4, used to make G4's envelope, so C3's series was credited with
+	// twice G4's level and the sung note went. From C3 alone the series is credited with 3.5 dB
+	// under C3 at its 3rd harmonic, and G4 keeps all but 2.6 dB.
 	kfr::univector<float> before = Floor();
-	const int root = 150;
-	AddHill(before, (float)root, 1.0f);
-	AddHill(before, (float)NearestBin(root, 2), 0.5f);
-	const int h3 = NearestBin(root, 3);
-	AddHill(before, (float)h3, 1.0f / 3.0f);
-	REQUIRE(h3 + 1 < BIN_COUNT);
-	REQUIRE(HarmonicBin((float)root, 4) > (float)(BIN_COUNT - 1));
+	const int g4 = NearestBin(C3_BIN, 3);
+	for (int top : { C3_BIN, C4_BIN, g4, C5_BIN })
+		AddHill(before, (float)top, 1.0f);
+	const kfr::univector<float> after = Suppress(before, { { "SUPPRESS_OCTAVES", "No" } });
 
-	CheckFlattened(Suppress(before, { { "HARMONICS", 2 } }), h3);
+	CHECK(after[g4] == doctest::Approx(Residual(before[g4], Credit(before[C3_BIN], 3))).epsilon(TOLERANCE));
+	CHECK(20.0f * std::log10(after[g4] / before[g4]) == doctest::Approx(-2.56).epsilon(0.005));
+	CheckUntouched(before, after, C4_BIN);
+	CheckUntouched(before, after, C5_BIN);
+}
+
+TEST_CASE("CQTHarmonicSuppressor: ROLLOFF_DB sets how fast a series is expected to fall")
+{
+	// G4 at a quarter of C3's level. At 0 dB an octave every harmonic is expected as loud as its
+	// root, and at the default 6 a 3rd harmonic 9.5 dB under it: either way the series' credit is
+	// over G4 and takes it all. At 12 dB an octave G4 keeps under half its level, and at 18 all
+	// but 0.5 dB.
+	kfr::univector<float> before = Floor();
+	AddHill(before, (float)C3_BIN, 1.0f);
+	const int g4 = NearestBin(C3_BIN, 3);
+	AddHill(before, (float)g4, 0.25f);
+
+	for (float rolloff : { 0.0f, 6.0f, 12.0f, 18.0f })
+	{
+		CAPTURE(rolloff);
+		const kfr::univector<float> after = Suppress(before, { { "ROLLOFF_DB", rolloff } });
+		CHECK(after[g4] == doctest::Approx(Residual(before[g4], Credit(before[C3_BIN], 3, rolloff))).epsilon(TOLERANCE));
+	}
+	CHECK(Residual(before[g4], Credit(before[C3_BIN], 3, 6.0f)) == FLOOR);
+	CHECK(Residual(before[g4], Credit(before[C3_BIN], 3, 12.0f)) / before[g4] == doctest::Approx(0.46).epsilon(0.01));
+	CHECK(20.0f * std::log10(Residual(before[g4], Credit(before[C3_BIN], 3, 18.0f)) / before[g4]) > -0.5f);
 }
 
 TEST_CASE("CQTHarmonicSuppressor: a harmonic is matched by its interpolated top, not its bin")
@@ -488,8 +540,6 @@ TEST_CASE("CQTHarmonicSuppressor: a harmonic is matched by its interpolated top,
 	const float root = 93.5f - (float)BINS_PER_OCTAVE * std::log2(3.0f);
 	kfr::univector<float> before = Floor();
 	AddHill(before, root, 1.0f);
-	AddHill(before, root + (float)BINS_PER_OCTAVE, 0.5f);
-	AddHill(before, root + 2.0f * (float)BINS_PER_OCTAVE, 0.25f);
 	const nlohmann::json settings = { { "MATCH_CENTS", 15 } };
 
 	SUBCASE("2 cents off is found and flattened")
@@ -512,8 +562,6 @@ TEST_CASE("CQTHarmonicSuppressor: of two peaks in the window, the nearer is the 
 	const float root = 93.005f - (float)BINS_PER_OCTAVE * std::log2(3.0f);
 	kfr::univector<float> before = Floor();
 	AddHill(before, root, 1.0f);
-	AddHill(before, root + (float)BINS_PER_OCTAVE, 0.5f);
-	AddHill(before, root + 2.0f * (float)BINS_PER_OCTAVE, 0.25f);
 	before[92] = FLOOR + 0.3f;
 	before[94] = FLOOR + 0.3f;
 	const kfr::univector<float> after = Suppress(before, { { "MATCH_CENTS", 50 } });
@@ -542,22 +590,4 @@ TEST_CASE("CQTHarmonicSuppressor: a flat-topped harmonic is found as PeakExtract
 		CAPTURE(bin);
 		CHECK(after[bin] == doctest::Approx(FLOOR).epsilon(TOLERANCE));
 	}
-}
-
-TEST_CASE("CQTHarmonicSuppressor: an envelope reads a neighbour whose top is a bin off")
-{
-	// C5 one bin, 33 cents, sharp of C3's 4th partial. The envelope reads every bin within
-	// MATCH_CENTS and at least the bins either side of the nearest, so it reads C5's top. G4 sits
-	// inside the credit that makes, and over the one C5's side would make.
-	kfr::univector<float> before = Floor();
-	AddHill(before, (float)C3_BIN, 1.0f);
-	AddHill(before, (float)C4_BIN, 0.5f);
-	AddHill(before, (float)(C5_BIN + 1), 0.25f);
-	const int g4 = NearestBin(C3_BIN, 3);
-	AddHill(before, (float)g4, 0.63f - FLOOR);
-
-	const float gain = std::pow(10.0f, 6.0f / 20.0f);
-	REQUIRE(before[g4] < gain * std::sqrt(before[C4_BIN] * before[C5_BIN + 1]));
-	REQUIRE(before[g4] > gain * std::sqrt(before[C4_BIN] * before[C5_BIN]));
-	CheckFlattened(Suppress(before), g4);
 }

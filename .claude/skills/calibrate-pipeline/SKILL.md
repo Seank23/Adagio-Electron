@@ -7,7 +7,8 @@ description: Calibrate an Adagio analysis pipeline's settings (constantQ, hps, p
 
 The first calibration (constantQ on 60 s of *How Deep Is Your Love*, 2026-11-23) took the pipeline from 0.531 to 0.853
 on this skill's metric in 100 engine runs, and became constantQ's built-in defaults. This skill is that session's method
-and harness, generalised. `references/case-hdiyl-constantq.md` has what it found; read it before planning a new run.
+and harness, generalised. `references/case-hdiyl-constantq.md` has what it found, and `references/case-takeonme-constantq.md`
+which of those values carried over to a second track; read both before planning a new run.
 
 `$SKILL` below is this skill's directory, and `$W` is the workspace for one track.
 
@@ -39,8 +40,9 @@ $W/runs/              log.jsonl, NNN.json frames, the engine's scratch pipelines
 
 Every script takes `--work $W`; file arguments are resolved against the workspace. A relative `wav` is tried against
 the workspace, then the repo root. The engine runs with `--pipelines=$W/runs/pipelines.json`, so the user's own
-`%APPDATA%\Adagio\pipelines.json` is never touched. To rerun the first track, copy
-`$SKILL/examples/how-deep-is-your-love/*` into `$W` (it needs `HowDeepIsYourLove_Analysis.wav` in the repo root).
+`%APPDATA%\Adagio\pipelines.json` is never touched. To rerun a track, copy its `$SKILL/examples/<track>/*` into `$W`:
+`how-deep-is-your-love` (needs `HowDeepIsYourLove_Analysis.wav` in the repo root) or `take-on-me`
+(`TakeOnMe_Analysis.wav`).
 
 The scratchpad can be cleared, and this skill is committed in the repo, so what must survive goes back into the skill:
 
@@ -110,12 +112,21 @@ The order that worked, and why:
 3. **Label stages** (KeyDetector algorithm and window, ChordPredictor threshold and window). They are cheap to settle
    and independent of the notes; only the chord and key columns move.
 4. **Note acceptance**: NoteDetector `ERROR_THRESHOLD` (vibrato), PeakExtractor `MAX_FREQ` (just above the song's highest
-   melody note), `MIN_SEMITONE_DISTANCE`, `MIN_SNR`, `MAX_PEAKS`.
+   melody note), `MIN_SEMITONE_DISTANCE`, `MIN_SNR_DB`, `MAX_PEAKS`.
 5. **Smoothing over time**: PresenceFilter window and octave hold.
 6. **Back to the chord threshold.** It is a share of the pitch-class histogram, so its best value falls as more notes are
    reported (0.1 → 0.06 on the first track).
 7. **The spectrum stage last** (CQT window, bins per octave, filter scale). On the first track nothing beat its
    defaults.
+
+A stage that shapes the spectrum before peak picking (constantQ's `CQTHarmonicSuppressor`) shows nothing while peak
+picking has no gate: a peak it only lowers is still a local maximum, and the slots it frees fill with clutter. Sweep it
+with `MIN_SNR_DB` set. Compare it with the stage off (`STRENGTH` 0) at the same gate.
+
+**When the user wants fewer notes per frame** (the best constantQ runs report ~15 against the score's 5-6), every cut
+trades melody for precision. On the first track the cheapest were PeakExtractor's neighbour gate (`NEIGHBOUR_SPAN` 2,
+`NEIGHBOUR_DB` 10-15: it takes the leakage beside strong notes) and `MIN_PROMINENCE` ~1, then `MIN_SNR_DB`. `MAX_PEAKS`
+and `SCORE_THRESHOLD` cost most, as they drop the vocal's low-scoring peaks first. 14.8 → 11.8 notes cost 0.008.
 
 ### 7. When it plateaus, diagnose before sweeping more
 A plateau is the best of the last ~15 runs within ~0.002 of the overall best (`summary.py` prints both). Then:
@@ -165,7 +176,8 @@ Give the full paths of the log, the frames and the final config.
   about a second (close code 1011). Scoring between runs does exactly that. `iterate.py` reconnects before every run, and
   `adagio.py` turns a close frame into a `ConnectionError`; it is not an engine bug.
 - **stepFrame batch size**: 64 per round trip. 128 dropped connections with dense output; 16 was mostly waiting.
-  `iterate.py` retries a dropped run three times on a fresh engine.
+  `iterate.py` retries a dropped run three times on a fresh engine. At ~15 notes a frame the timeouts came every other
+  run. 32 a round trip stopped them but doubled the run time (~205 s), so keep 64 and let the retries run.
 - **`restorePipelineDefaults` resets A4 too**, so `apply()` sets A4 last, and every config that wants it must carry it.
 - **Label-stage sweeps don't change the note columns.** If they do, something else changed.
 - **The total can be gamed by reporting more notes.** Watch n/f and F1 (`references/metric.md`). Say in the report what

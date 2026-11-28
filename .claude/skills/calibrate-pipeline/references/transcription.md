@@ -58,6 +58,10 @@ failure if nobody had noticed the record plays it an octave above the sheet. Spe
      required.
    - **bass**: the piano's bass clef notes. Both notes of an octave or fifth dyad go in, since both are played.
 3. Reading traps:
+   - **A male vocal in treble clef usually sounds an octave lower than written** (the tenor convention), while the
+     piano doubling it plays as written. On Take On Me the written E6 of "two" sounds as E5. Check it with
+     `inspect_audio.py` on a long, high sung note and on a verse, and shift the sung notes in truth.json, not the
+     instrumental ones.
    - Apply the key signature to every note it covers, and an accidental to the rest of its bar.
    - Treble clef: bottom line E4, top line F5. Bass clef: bottom line G2, top line A3. Count ledger lines.
    - Fold a tie into the first note's length. A tie across a barline: shorten the first note to the barline and
