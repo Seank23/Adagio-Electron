@@ -93,6 +93,9 @@ namespace Adagio
 
 		std::vector<TrackedNote> TrackedNotes;
 		double TrackedTimestamp = 0.0;
+
+		std::map<int, double> GateHeldSeconds;
+		double GateTimestamp = 0.0;
 	};
 
 	struct AnalysisContext

@@ -128,6 +128,11 @@ trades melody for precision. On the first track the cheapest were PeakExtractor'
 `NEIGHBOUR_DB` 10-15: it takes the leakage beside strong notes) and `MIN_PROMINENCE` ~1, then `MIN_SNR_DB`. `MAX_PEAKS`
 and `SCORE_THRESHOLD` cost most, as they drop the vocal's low-scoring peaks first. 14.8 → 11.8 notes cost 0.008.
 
+**After adding a stage that drops notes later in the pipeline** (constantQ's `KeyGate`), sweep it first, then loosen
+peak picking again: it frees note budget. On both tracks the gate was worth +0.014, and `MIN_PROMINENCE` 0.9, which
+scored the same as 1.0 without it, then added 0.002. A stage that trusts a label (the key) also needs a run where the
+label is wrong: A4 ±1 Hz flips Take On Me's intro key, which is a cheap way to get one.
+
 ### 7. When it plateaus, diagnose before sweeping more
 A plateau is the best of the last ~15 runs within ~0.002 of the overall best (`summary.py` prints both). Then:
 - `$PY $SKILL/scripts/diagnose.py runs/NNN.json --work $W`: melody and bass hit/miss; the false notes and what explains

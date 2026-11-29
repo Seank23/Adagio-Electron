@@ -251,7 +251,7 @@ TEST_CASE("the built-in pipelines' stages keep their settings keys, in pipeline 
 	CHECK(BuiltInStageNames("partialTracking") == partialTracking);
 
 	const std::vector<std::string> constantQ = {
-		"CQTProcessor", "CQTHarmonicSuppressor", "PeakExtractor", "PresenceFilter", "NoteDetector", "KeyDetector", "ChordPredictor"
+		"CQTProcessor", "CQTHarmonicSuppressor", "PeakExtractor", "PresenceFilter", "NoteDetector", "KeyDetector", "KeyGate", "ChordPredictor"
 	};
 	CHECK(BuiltInStageNames("constantQ") == constantQ);
 }

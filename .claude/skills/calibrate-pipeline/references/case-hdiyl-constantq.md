@@ -217,3 +217,9 @@ The 3rd harmonics are the next thing to fix, and the root-based rule does not re
 After the second track, constantQ's defaults became R102 with NEIGHBOUR_SPAN 2.5 and a chord threshold of 0.07, the
 values that suit both songs. `case-takeonme-constantq.md` has the table of where they disagreed. This track's own best
 (run 50, `best.json`) and its 10-12-notes best (run 102, `best-r102-fewer-notes.json`) are unchanged.
+
+### With the Key Gate (2026-11-28)
+
+The shared defaults scored 0.848 here at 11.5 n/f (run 111), the first time this exact combination was run. With
+`KeyGate` at 0 adjacent keys and `MIN_PROMINENCE` 0.9 it scored 0.858 at 10.9 n/f (run 129; 0.853 in real-time
+playback). `case-takeonme-constantq.md` has both tracks' results.
