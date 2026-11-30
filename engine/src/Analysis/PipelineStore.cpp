@@ -495,7 +495,7 @@ namespace Adagio
 					BuiltInStage<NoteDetector>({ .ERROR_THRESHOLD = 50.0f }),
 					BuiltInStage<KeyDetector>({ .ROLLING_WINDOW = 50.0f, .ALGORITHM = "Scale Match" }),
 					BuiltInStage<KeyGate>(),
-					BuiltInStage<ChordPredictor>({ .ROLLING_WINDOW = 0.5f, .SCORE_THRESHOLD = 0.07f })
+					BuiltInStage<ChordPredictor>({ .ROLLING_WINDOW = 0.5f })
 				}
 			}
 		};

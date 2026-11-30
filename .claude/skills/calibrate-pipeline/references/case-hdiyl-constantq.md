@@ -223,3 +223,8 @@ values that suit both songs. `case-takeonme-constantq.md` has the table of where
 The shared defaults scored 0.848 here at 11.5 n/f (run 111), the first time this exact combination was run. With
 `KeyGate` at 0 adjacent keys and `MIN_PROMINENCE` 0.9 it scored 0.858 at 10.9 n/f (run 129; 0.853 in real-time
 playback). `case-takeonme-constantq.md` has both tracks' results.
+
+### Chords chosen by template (2026-11-29)
+
+ChordPredictor's `ALGORITHM` Templates, constantQ's since, took this track from 0.8580 to 0.8665 (run 141; chord
+0.779 -> 0.822; real-time 0.865, run 142). `case-takeonme-constantq.md` has how it was chosen and both tracks' results.

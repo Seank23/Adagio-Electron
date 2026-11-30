@@ -115,3 +115,36 @@ and 441), scored on both tracks and ranked by their mean:
 The user made the recommended set constantQ's defaults the same day: `ADJACENT_KEYS` 0 is `KeyGate`'s stage default
 (only constantQ has the stage), and `MIN_PROMINENCE` 0.9 is in constantQ's PeakExtractor overlay. A fresh pipeline with
 only A4 set reproduced both runs exactly (TOM run 62: 0.8655; HDIYL run 140: 0.8580).
+
+
+## Chords chosen by template, both tracks (2026-11-29)
+
+After the Key Gate, the chord column cost more of the total than anything but HDIYL's melody (TOM 0.053, HDIYL 0.044).
+ChordPredictor's Rotations put every class over its threshold into every candidate, which differed only in the root,
+so each stray class became a bracketed extension ("Abm7b5 (b9)"). Removing every false note from its input would have
+been worth +0.014 here and +0.010 on HDIYL (oracle, replayed with `scripts/chordsim.py`).
+
+The new `ALGORITHM` Templates scores every quality the stage names, on every root, by its classes' share of the
+histogram less `NOTE_COST` apiece, plus `BASS_PRIOR` x the cost for a root that is the window's strongest class below
+`BASS_BELOW`, and `CHORD_HOLD` x the cost for last frame's chord. It was chosen offline, by replaying the stage on the
+saved notes of runs 62 and 140 (the stage is last, so a replay is exact), over 936 configurations:
+
+- **The bass prior is what makes it work.** Without it HDIYL lost 0.005-0.008; with 0.5-1 x the cost, costs from 0.07
+  to 0.12 gained on both tracks whatever the hold. The pick (cost 0.09, prior 1, hold 0.25, bass below MIDI 52) sits
+  in the middle of that plateau. Weighting by presence instead of score was best on HDIYL alone and cost TOM 0.017.
+- **It held on eight more saved runs** (gate off, A4 +1 Hz, denser peak picking, the pre-gate defaults): +0.006 to
+  +0.011 on each.
+- **The gain is mostly the root**: right on 81% of frames here (was 74%) and 86% on HDIYL (was 80%); the Jaccard
+  part rose only 0.005-0.015. Names come out plain (A, Abmaj7, Gm7 for Aadd9, Abmaj9, Gm7 (11)), but the 5th's 3rd
+  harmonic still makes some add9s.
+
+Built as a stage option the same day, with the bass line at 160 Hz (between Eb3 and E3 at either track's tuning), and
+made constantQ's: the template settings are stage defaults, and constantQ overlays only `ALGORITHM`. The engine
+reproduced the replay exactly, and the replica's Templates agreed with it on every frame:
+
+| | Rotations (runs 62, 140) | Templates (runs 63, 141) | Real-time (runs 64, 142) |
+|---|---|---|---|
+| Take On Me | 0.8655 (chord 0.735) | **0.8736** (chord 0.775) | 0.873 |
+| How Deep Is Your Love | 0.8580 (chord 0.779) | **0.8665** (chord 0.822) | 0.865 |
+
+The note columns are unchanged (the stage feeds nothing), so the gain is the chord column's alone.

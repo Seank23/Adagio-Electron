@@ -144,6 +144,10 @@ A plateau is the best of the last ~15 runs within ~0.002 of the overall best (`s
 - When precision is stuck while melody and harmony trade against it, the limit is in the pipeline, not its settings.
   Use the remaining iterations to confirm robustness (A4 ±1 Hz, engine frame and hop, neighbouring values) rather than
   micro-steps, and write the pipeline fixes into the report.
+- A change to the chord stage, its input or its logic, needs no engine run to measure: `chordsim.py` replays
+  ChordPredictor on a run's saved notes, either algorithm (Rotations matched the engine's top chord on 99.5-100% of
+  frames), and takes a weight per note. constantQ's Templates came from a replay like this (+0.008 on both tracks). Write the variant against it, score it with `metric.py`'s `score_frames`, and port it to C++ only once it
+  wins on every track. On the two constantQ tracks the chord column cost 0.044-0.053 of the total, as much as melody.
 
 ### 8. Stop and verify
 Stop at the target, at the cap, or on a plateau once the robustness checks are done. Then run
@@ -212,5 +216,6 @@ Give the full paths of the log, the frames and the final config.
 | `metric.py FRAMES` | score one run, per-bar breakdown |
 | `diagnose.py FRAMES` | where the score is lost; what the false notes are |
 | `rescore.py` | rescore every saved run after fixing truth/grid/metric |
+| `chordsim.py FRAMES` | ChordPredictor replayed on a run's notes, for offline chord-stage changes |
 | `realtime.py CONFIG` | score real-time playback |
 | `adagio.py`, `truth.py`, `workspace.py` | engine driver, truth loader, workspace config |
