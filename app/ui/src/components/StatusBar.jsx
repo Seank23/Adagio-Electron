@@ -7,6 +7,7 @@ import { AlertCircle, CheckCircle2, Info, Loader2 } from 'lucide-react';
 import { Panel, Spacer } from './Panel';
 import { resetStatus } from '../store/appSlice';
 import { selectIsFileOpen } from '../store/playbackSlice';
+import { selectFrameLength } from '../store/pipelineSlice';
 import { getLatestSpectrum, getSpectrumRate } from '../engine-client/FrameStore';
 
 const MESSAGE_LIFETIME_MS = 3000;
@@ -70,13 +71,15 @@ const StatusMessage = () => {
 
 const AnalysisInfo = () => {
     const sampleRate = useSelector(state => state.analysis.spectrumSR);
+    // The engine's frame, not twice the bin count: a constant-Q spectrum's bins don't follow the frame.
+    const frameLength = useSelector(selectFrameLength);
     const [rate, setRate] = useState(0);
-    const [fftSize, setFftSize] = useState(0);
+    const [hasSpectrum, setHasSpectrum] = useState(false);
 
     useEffect(() => {
         const poll = () => {
             setRate(Math.round(getSpectrumRate()));
-            setFftSize((getLatestSpectrum()?.count ?? 0) * 2);
+            setHasSpectrum((getLatestSpectrum()?.count ?? 0) > 0);
         };
         poll();
         const interval = setInterval(poll, RATE_POLL_MS);
@@ -86,8 +89,8 @@ const AnalysisInfo = () => {
     const parts = [`Analysis ${rate} frames/s`];
     if (sampleRate > 0)
         parts.push(`${Number((sampleRate / 1000).toFixed(1))} kHz`);
-    if (fftSize > 0)
-        parts.push(`${fftSize} pt`);
+    if (hasSpectrum && frameLength > 0)
+        parts.push(`${frameLength} pt`);
 
     return (
         <Tooltip title={<ExecutionTime />} mouseEnterDelay={0.5}>

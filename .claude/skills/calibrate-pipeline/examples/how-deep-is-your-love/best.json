@@ -1,0 +1,15 @@
+{
+ "name": "HDIYL-R50",
+ "comment": "Recalibration of 2026-11-24/25, iteration 50 (0.8609; 0.861 in real-time playback), spelled out. It is the first calibration's values with CQTHarmonicSuppressor added (octaves off, 4 harmonics, ROOT_DB 24, MATCH_CENTS 8; KEEP_DB and STRENGTH at the stage's defaults), PeakExtractor's MIN_SNR_DB 3 on the reworked local-floor gates, OCTAVE_HOLD 1.0 and a 0.5 s chord window. Run 55 (MIN_SEMITONE_DISTANCE 0.6) scored 0.8611, which is noise. These are not constantQ's built-in defaults yet. See references/case-hdiyl-constantq.md.",
+ "pipeline": "constantQ",
+ "engine": {"sampleRate": 8000, "frameLength": 8192, "hopSize": 64},
+ "a4": 441,
+ "settings": {
+  "CQTHarmonicSuppressor": {"HARMONICS": 4, "MATCH_CENTS": 8, "KEEP_DB": 6.0, "STRENGTH": 1.0, "ROOT_DB": 24.0, "SUPPRESS_OCTAVES": "No"},
+  "PeakExtractor": {"SCORE_THRESHOLD": 0.0, "MIN_PROMINENCE": 0.3, "MAX_FREQ": 1000.0, "MIN_SEMITONE_DISTANCE": 0.75, "MIN_SNR_DB": 3.0},
+  "PresenceFilter": {"OCTAVE_HOLD": 1.0},
+  "NoteDetector": {"ERROR_THRESHOLD": 50.0},
+  "KeyDetector": {"ALGORITHM": "Scale Match", "ROLLING_WINDOW": 50},
+  "ChordPredictor": {"SCORE_THRESHOLD": 0.06, "ROLLING_WINDOW": 0.5}
+ }
+}

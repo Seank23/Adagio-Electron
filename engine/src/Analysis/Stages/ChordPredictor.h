@@ -2,8 +2,8 @@
 #include "../AnalysisStage.h"
 #include "../AnalysisPipeline.h"
 #include "../AnalysisUtils.h"
-#include <iostream>
 #include <algorithm>
+#include <numeric>
 #include <string>
 
 namespace Adagio
@@ -11,13 +11,63 @@ namespace Adagio
 	struct ChordPredictorSettings
 	{
 		float ROLLING_WINDOW = 0.5f;
-		float SCORE_THRESHOLD = 0.1f;
+		float NOTE_COST = 0.09f;
+		float BASS_BONUS = 1.0f;
+		float BASS_BELOW = 160.0f;
+		float CHORD_HOLD = 0.25f;
 
-		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(ChordPredictorSettings, ROLLING_WINDOW, SCORE_THRESHOLD)
+		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(ChordPredictorSettings, ROLLING_WINDOW, NOTE_COST, BASS_BONUS, BASS_BELOW, CHORD_HOLD)
 	};
 
 	class ChordPredictor : public ConfigurableStage<ChordPredictorSettings>
 	{
+	private:
+		static constexpr double ROOT_TIE_BREAK = 1e-3;
+		static constexpr size_t MAX_TEMPLATE_CHORDS = 5;
+
+		struct ChordTemplate
+		{
+			std::string Quality;
+			std::vector<int> Intervals;
+		};
+
+		struct TemplateCandidate
+		{
+			int Root = 0;
+			const ChordTemplate* Template = nullptr;
+			double Score = 0.0;
+		};
+
+		const std::vector<ChordTemplate> Templates = {
+			{ "", { 0, 4, 7 } },
+			{ "6/9", { 0, 4, 7, 2, 9 } },
+			{ "11", { 0, 4, 7, 2, 10, 5 } },
+			{ "9", { 0, 4, 7, 2, 10 } },
+			{ "maj13", { 0, 4, 7, 2, 11, 9 } },
+			{ "maj9", { 0, 4, 7, 2, 11 } },
+			{ "add9", { 0, 4, 7, 2 } },
+			{ "6", { 0, 4, 7, 9 } },
+			{ "7b9", { 0, 4, 7, 10, 1 } },
+			{ "7#9", { 0, 4, 7, 10, 3 } },
+			{ "7", { 0, 4, 7, 10 } },
+			{ "maj7", { 0, 4, 7, 11 } },
+			{ "m6", { 0, 3, 7, 9 } },
+			{ "m9", { 0, 3, 7, 10, 2 } },
+			{ "m7", { 0, 3, 7, 10 } },
+			{ "mM7", { 0, 3, 7, 11 } },
+			{ "m", { 0, 3, 7 } },
+			{ "7sus2", { 0, 2, 7, 10 } },
+			{ "sus2", { 0, 2, 7 } },
+			{ "9sus4", { 0, 5, 7, 10, 2 } },
+			{ "7sus4", { 0, 5, 7, 10 } },
+			{ "sus4", { 0, 5, 7 } },
+			{ "dim7", { 0, 3, 6, 9 } },
+			{ "m7b5", { 0, 3, 6, 10 } },
+			{ "dim", { 0, 3, 6 } },
+			{ "aug", { 0, 4, 8 } },
+			{ "5", { 0, 7 } }
+		};
+
 	public:
 		static constexpr std::string_view Name = "ChordPredictor";
 		std::string_view GetStageName() const override { return Name; }
@@ -34,6 +84,7 @@ namespace Adagio
 
 			std::map<int, float> frequencyHistogram;
 			std::array<double, 12> notesHistogram = { 0.0 };
+			std::array<double, 12> bassHistogram = { 0.0 };
 			std::array<double, 12> presenceSeconds = { 0.0 };
 			std::map<int, std::vector<Note>> noteClasses;
 			for (const auto& frame : frames)
@@ -46,6 +97,8 @@ namespace Adagio
 
 					const int noteClass = note.Midi % 12;
 					notesHistogram[noteClass] += weight;
+					if (note.PeakInfo.Frequency < m_Settings.BASS_BELOW)
+						bassHistogram[noteClass] += weight;
 					noteClasses[noteClass].push_back(note);
 					sounded[noteClass] = true;
 				}
@@ -66,59 +119,15 @@ namespace Adagio
 					val /= sum;
 			}
 
-			std::vector<std::pair<int, float>> chordNotes;
 			for (int i = 0; i < notesHistogram.size(); i++)
 			{
-				if (notesHistogram[i] >= m_Settings.SCORE_THRESHOLD)
-					chordNotes.push_back({ i, notesHistogram[i] });
-
 				std::sort(noteClasses[i].begin(), noteClasses[i].end(), [](const Note& a, const Note& b)
 				{
 					return a.PeakInfo.Score > b.PeakInfo.Score;
 				});
 			}
 
-			std::vector<int> intervals;
-			std::vector<Note> prominentNotes;
-			std::vector<Chord> possibleChords;
-			for (int i = 0; i < chordNotes.size(); i++)
-			{
-				intervals.clear();
-				prominentNotes.clear();
-				for (int j = 1; j < chordNotes.size(); j++)
-				{
-					int noteDiff = chordNotes[j].first - chordNotes[0].first;
-					if (noteDiff < 0)
-						noteDiff += 12;
-					intervals.push_back(noteDiff);
-				}
-				for (int j = 0; j < chordNotes.size(); j++)
-				{
-					int noteClass = chordNotes[j].first;
-					if (!noteClasses[noteClass].empty())
-						prominentNotes.push_back(noteClasses[noteClass][0]);
-				}
-				int fifthOmitted = 0;
-				std::string chordQuality = GetChordQuality(intervals, fifthOmitted);
-				if (chordQuality != "N/A")
-				{
-					Chord chord;
-					chord.Root = NoteNames.at(chordNotes[0].first);
-					chord.Quality = chordQuality;
-					chord.Name = chord.Root + chord.Quality;
-					chord.Notes = prominentNotes;
-					chord.RootPresenceSeconds = presenceSeconds[chordNotes[0].first];
-					chord.NumExtentions = fifthOmitted == 1 ? intervals.size() - 2 : std::max((int)intervals.size() - 3, 0);
-					chord.FifthOmitted = fifthOmitted;
-					possibleChords.push_back(chord);
-				}
-				std::rotate(chordNotes.begin(), chordNotes.begin() + 1, chordNotes.end());
-			}
-			CalculateProbabilities(possibleChords, context);
-			std::sort(possibleChords.begin(), possibleChords.end(), [](const Chord& a, const Chord& b)
-			{
-				return a.Probability > b.Probability;
-			});
+			std::vector<Chord> possibleChords = MatchTemplates(notesHistogram, bassHistogram, presenceSeconds, noteClasses, context->PersistentData->PreviousChord);
 
 			context->PersistentData->PreviousChord = possibleChords.empty() ? Chord() : possibleChords[0];
 			context->ChordFrequencyHistogram = std::move(frequencyHistogram);
@@ -128,178 +137,6 @@ namespace Adagio
 		virtual AnalysisStageType GetType() const override
 		{
 			return AnalysisStageType::FeatureExtractor;
-		}
-
-		std::string GetChordQuality(std::vector<int> intervals, int& outFifthOmitted)
-		{
-			outFifthOmitted = 0;
-			while (outFifthOmitted <= 1)
-			{
-				if (Contains(intervals, 4) && Contains(intervals, 7)) // Major chords
-				{
-					Remove(intervals, 4);
-					Remove(intervals, 7);
-
-					if (Contains(intervals, 2)) // Contains 2/9
-					{
-						Remove(intervals, 2);
-						if (Contains(intervals, 9)) // Contains 6
-						{
-							Remove(intervals, 9);
-							return "6/9" + AddRemainingNotes(intervals);
-						}
-						if (Contains(intervals, 10)) // Contains m7
-						{
-							Remove(intervals, 10);
-							if (Contains(intervals, 5))
-							{
-								Remove(intervals, 5);
-								return "11" + AddRemainingNotes(intervals);
-							}
-							return "9" + AddRemainingNotes(intervals);
-						}
-						if (Contains(intervals, 11)) // Contains maj7
-						{
-							Remove(intervals, 11);
-							if (Contains(intervals, 9)) // Contains maj6
-							{
-								Remove(intervals, 9);
-								return "maj13" + AddRemainingNotes(intervals);
-							}
-							return "maj9" + AddRemainingNotes(intervals);
-						}
-						return "add9" + AddRemainingNotes(intervals);
-					}
-
-					if (Contains(intervals, 9)) // Contains maj6
-					{
-						Remove(intervals, 9);
-						return "6" + AddRemainingNotes(intervals);
-					}
-
-					if (Contains(intervals, 10)) // Contains m7
-					{
-						Remove(intervals, 10);
-						if (Contains(intervals, 1)) // Contains b2/9
-						{
-							Remove(intervals, 1);
-							return "7b9" + AddRemainingNotes(intervals);
-						}
-
-						if (Contains(intervals, 3)) // Contains #2/9
-						{
-							Remove(intervals, 3);
-							return "7#9" + AddRemainingNotes(intervals);
-						}
-						return "7" + AddRemainingNotes(intervals);
-					}
-
-					if (Contains(intervals, 11)) // Contains maj7
-					{
-						Remove(intervals, 11);
-						return "maj7" + AddRemainingNotes(intervals);
-					}
-					return "" + AddRemainingNotes(intervals);
-				}
-
-				if (Contains(intervals, 3) && Contains(intervals, 7)) // Minor chords
-				{
-					Remove(intervals, 3);
-					Remove(intervals, 7);
-
-					if (Contains(intervals, 9)) // Contains 6
-					{
-						Remove(intervals, 9);
-						return "m6" + AddRemainingNotes(intervals);
-					}
-
-					if (Contains(intervals, 10)) // Contains m7
-					{
-						Remove(intervals, 10);
-						if (Contains(intervals, 2)) // Contains 2/9
-						{
-							Remove(intervals, 2);
-							return "m9" + AddRemainingNotes(intervals);
-						}
-						return "m7" + AddRemainingNotes(intervals);
-					}
-
-					if (Contains(intervals, 11)) // Contains maj7
-					{
-						Remove(intervals, 11);
-						return "mM7" + AddRemainingNotes(intervals);
-					}
-					return "m" + AddRemainingNotes(intervals);
-				}
-
-				if (Contains(intervals, 2) && Contains(intervals, 7) && !(Contains(intervals, 5) && Contains(intervals, 10))) // Suspended 2 chords
-				{
-					const bool hasSeventh = Contains(intervals, 10);
-					Remove(intervals, 2);
-					Remove(intervals, 7);
-
-					if (hasSeventh) // Contains m7
-					{
-						Remove(intervals, 10);
-						return "7sus2" + AddRemainingNotes(intervals);
-					}
-					return "sus2" + AddRemainingNotes(intervals);
-				}
-
-				if (Contains(intervals, 5) && Contains(intervals, 7)) // Suspended 4 chords
-				{
-					const bool hasSeventh = Contains(intervals, 10);
-					const bool hasNinth = Contains(intervals, 2);
-					Remove(intervals, 5);
-					Remove(intervals, 7);
-
-					if (hasSeventh) // Contains m7
-					{
-						Remove(intervals, 10);
-						if (hasNinth) // Contains 2/9
-						{
-							Remove(intervals, 2);
-							return "9sus4" + AddRemainingNotes(intervals);
-						}
-						return "7sus4" + AddRemainingNotes(intervals);
-					}
-					return "sus4" + AddRemainingNotes(intervals);
-				}
-
-				if (Contains(intervals, 3) && Contains(intervals, 6)) // Diminished chords
-				{
-					Remove(intervals, 3);
-					Remove(intervals, 6);
-
-					if (Contains(intervals, 9)) // Contains 6
-					{
-						Remove(intervals, 9);
-						return "dim7" + AddRemainingNotes(intervals);
-					}
-					if (Contains(intervals, 10)) // Contains m7
-					{
-						Remove(intervals, 10);
-						return "m7b5" + AddRemainingNotes(intervals);
-					}
-					return "dim" + AddRemainingNotes(intervals);
-				}
-
-				if (Contains(intervals, 4) && Contains(intervals, 8)) // Augmented chords
-				{
-					Remove(intervals, 4);
-					Remove(intervals, 8);
-					return "aug" + AddRemainingNotes(intervals);
-				}
-
-				if (Contains(intervals, 7) && intervals.size() == 1 && outFifthOmitted == 0) // 5 chord/power chord
-				{
-					return "5";
-				}
-
-				intervals.push_back(7);
-				outFifthOmitted += 1;
-			}
-			return "N/A";
 		}
 
 	protected:
@@ -313,147 +150,89 @@ namespace Adagio
 					"min": 0.01,
 					"max": 5.0
 				},
-				"SCORE_THRESHOLD": {
-					"name": "Score Threshold",
-					"type": "float",	
+				"NOTE_COST": {
+					"name": "Note Cost",
+					"type": "float",
 					"min": 0.0,
-					"max": 1.0
+					"max": 0.5
+				},
+				"BASS_BONUS": {
+					"name": "Bass Bonus",
+					"type": "float",
+					"min": 0.0,
+					"max": 5.0
+				},
+				"BASS_BELOW": {
+					"name": "Bass Below",
+					"type": "float",
+					"unit": "Hz",
+					"min": 50.0,
+					"max": 500.0
+				},
+				"CHORD_HOLD": {
+					"name": "Chord Hold",
+					"type": "float",
+					"min": 0.0,
+					"max": 2.0
 				}
 			})");
 		}
 
 	private:
-		bool Contains(const std::vector<int>& vec, int value)
+		std::vector<Chord> MatchTemplates(const std::array<double, 12>& notesHistogram, const std::array<double, 12>& bassHistogram, const std::array<double, 12>& presenceSeconds, const std::map<int, std::vector<Note>>& noteClasses, const Chord& previousChord) const
 		{
-			return std::find(vec.begin(), vec.end(), value) != vec.end();
-		}
+			if (std::reduce(notesHistogram.begin(), notesHistogram.end(), 0.0) <= 0.0)
+				return {};
 
-		void Remove(std::vector<int>& vec, int value)
-		{
-			vec.erase(std::remove(vec.begin(), vec.end(), value), vec.end());
-		}
-
-		std::string AddRemainingNotes(const std::vector<int>& intervals)
-		{
-			if (intervals.empty())
-				return "";
-
-			std::string result = " (";
-			for (int interval : intervals)
+			const double cost = m_Settings.NOTE_COST;
+			const double bassMax = *std::max_element(bassHistogram.begin(), bassHistogram.end());
+			std::vector<TemplateCandidate> candidates;
+			candidates.reserve(12 * Templates.size());
+			for (int root = 0; root < 12; root++)
 			{
-				if (interval == 1)
-					result += "b9";
-				else if (interval == 2)
-					result += "9";
-				else if (interval == 3)
-					result += "#9";
-				else if (interval == 4)
-					result += "b11";
-				else if (interval == 5)
-					result += "11";
-				else if (interval == 6)
-					result += "+11";
-				else if (interval == 8)
-					result += "#5";
-				else if (interval == 9)
-					result += "6";
-				else if (interval == 10)
-					result += "m7";
-				else if (interval == 11)
-					result += "maj7";
-				if (interval != intervals.back())
-					result += ", ";
+				for (const ChordTemplate& chordTemplate : Templates)
+				{
+					double score = ROOT_TIE_BREAK * notesHistogram[root];
+					for (int interval : chordTemplate.Intervals)
+						score += notesHistogram[(root + interval) % 12] - cost;
+					if (bassMax > 0.0)
+						score += m_Settings.BASS_BONUS * cost * bassHistogram[root] / bassMax;
+					if (previousChord.Root == NoteNames.at(root) && previousChord.Quality == chordTemplate.Quality)
+						score += m_Settings.CHORD_HOLD * cost;
+					candidates.push_back({ root, &chordTemplate, score });
+				}
 			}
-			return result + ")";
-		}
-
-		void Normalise(std::vector<float>& vec)
-		{
-			float maxVal = *std::max_element(vec.begin(), vec.end());
-			float minVal = *std::min_element(vec.begin(), vec.end());
-			float range = maxVal - minVal;
-			if (range > 1e-6f)
+			std::stable_sort(candidates.begin(), candidates.end(), [](const TemplateCandidate& a, const TemplateCandidate& b)
 			{
-				for (auto& val : vec)
-					val = (val - minVal) / range;
-			}
-		}
+				return a.Score > b.Score;
+			});
+			candidates.resize(std::min(candidates.size(), MAX_TEMPLATE_CHORDS));
 
-		void CalculateProbabilities(std::vector<Chord>& chords, AnalysisContext* context)
-		{
-			if (chords.empty())
-				return;
-
-			std::vector<float> rootMagnitudes(chords.size());
-			float avgMagnitude = 0.0f;
-			for (int i = 0; i < chords.size(); i++)
+			const double best = candidates.front().Score;
+			const double range = best - candidates.back().Score;
+			double weightSum = 0.0;
+			std::vector<Chord> chords;
+			for (const TemplateCandidate& candidate : candidates)
 			{
-				rootMagnitudes[i] = chords[i].Notes[0].PeakInfo.Magnitude;
-				avgMagnitude += rootMagnitudes[i];
+				Chord chord;
+				chord.Root = NoteNames.at(candidate.Root);
+				chord.Quality = candidate.Template->Quality;
+				chord.Name = chord.Root + chord.Quality;
+				for (int interval : candidate.Template->Intervals)
+				{
+					const auto notes = noteClasses.find((candidate.Root + interval) % 12);
+					if (notes != noteClasses.end() && !notes->second.empty())
+						chord.Notes.push_back(notes->second[0]);
+				}
+				chord.RootPresenceSeconds = presenceSeconds[candidate.Root];
+				chord.NumExtentions = std::max((int)candidate.Template->Intervals.size() - 3, 0);
+				chord.Probability = 1.0 + (range > 1e-6 ? 1.0 - (best - candidate.Score) / range : 0.0);
+				weightSum += chord.Probability;
+				chords.push_back(std::move(chord));
 			}
-			avgMagnitude /= rootMagnitudes.size();
-			for (int i = 0; i < rootMagnitudes.size(); i++)
-				rootMagnitudes[i] -= avgMagnitude;
-			Normalise(rootMagnitudes);
-
-			std::vector<float> rootOccurences(chords.size());
-			float avgOccurences = 0.0f;
-			for (int i = 0; i < chords.size(); i++)
-			{
-				rootOccurences[i] = (float)chords[i].RootPresenceSeconds;
-				avgOccurences += rootOccurences[i];
-			}
-			avgOccurences /= rootOccurences.size();
-			for (int i = 0; i < rootOccurences.size(); i++)
-				rootOccurences[i] -= avgOccurences;
-			Normalise(rootOccurences);
-
-			std::vector<float> rootFreq(chords.size());
-			float avgFreq = 0.0f;
-			for (int i = 0; i < chords.size(); i++)
-			{
-				rootFreq[i] = chords[i].Notes[0].PeakInfo.Frequency;
-				avgFreq += rootFreq[i];
-			}
-			avgFreq /= rootFreq.size();
-			for (int i = 0; i < rootFreq.size(); i++)
-				rootFreq[i] = avgFreq - rootFreq[i];
-			Normalise(rootFreq);
-
-			std::vector<float> chordExtensions(chords.size());
-			float avgExtensions = 0.0f;
-			for (int i = 0; i < chords.size(); i++)
-			{
-				chordExtensions[i] = chords[i].NumExtentions;
-				avgExtensions += chordExtensions[i];
-			}
-			avgExtensions /= chordExtensions.size();
-			for (int i = 0; i < chordExtensions.size(); i++)
-				chordExtensions[i] = avgExtensions - chordExtensions[i];
-			Normalise(chordExtensions);
-
-			std::vector<float> notSuspended(chords.size());
-			for (int i = 0; i < chords.size(); i++)
-				notSuspended[i] = chords[i].Quality.find("sus") != std::string::npos ? -1.0f : 1.0f;
-
-			std::vector<float> fifthOmitted(chords.size());
-			for (int i = 0; i < chords.size(); i++)
-				fifthOmitted[i] = -chords[i].FifthOmitted;
-			Normalise(fifthOmitted);
-
-			std::vector<float> chordPredictedBefore(chords.size());
-			for (int i = 0; i < chords.size(); i++)
-				chordPredictedBefore[i] = context->PersistentData->PreviousChord.Root == chords[i].Root ? 1.0f : 0.0f;
-
-			std::vector<float> overallProb(chords.size());
-			for (int i = 0; i < chords.size(); i++)
-				overallProb[i] = 1.1f * rootMagnitudes[i] + 1.0f * rootOccurences[i] + 2.3f * chordExtensions[i] + 1.8f * rootFreq[i] + 1.0f * notSuspended[i] + 1.0f * fifthOmitted[i] + 0.7f * chordPredictedBefore[i];
-			Normalise(overallProb);
-			float probSum = overallProb[0] + 1;
-			for (int i = 1; i < chords.size(); i++)
-				probSum += overallProb[i] + 1;
-			for (int i = 0; i < chords.size(); i++)
-				chords[i].Probability = (overallProb[i] + 1) / probSum;
+			for (Chord& chord : chords)
+				chord.Probability /= weightSum;
+			return chords;
 		}
 	};
 }

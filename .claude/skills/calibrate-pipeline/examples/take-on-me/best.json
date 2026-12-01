@@ -1,0 +1,15 @@
+{
+ "name": "TOM-R14",
+ "comment": "Take On Me, 2026-11-25, iteration 14 (0.845 stepped, 0.842 in real-time playback, 10.9 notes a frame), spelled out. It is HDIYL-R102 (examples/how-deep-is-your-love/best-r102-fewer-notes.json) with NEIGHBOUR_SPAN 2.5 and a chord threshold of 0.08. A4 437 is per track. Not constantQ's built-in defaults. See references/case-takeonme-constantq.md.",
+ "pipeline": "constantQ",
+ "engine": {"sampleRate": 8000, "frameLength": 8192, "hopSize": 64},
+ "a4": 437,
+ "settings": {
+  "CQTHarmonicSuppressor": {"HARMONICS": 4, "MATCH_CENTS": 8, "ROLLOFF_DB": 12.0, "KEEP_DB": 6.0, "STRENGTH": 1.0, "ROOT_DB": 24.0, "SUPPRESS_OCTAVES": "No"},
+  "PeakExtractor": {"SCORE_THRESHOLD": 0.0, "MIN_PROMINENCE": 1.0, "MAX_FREQ": 1000.0, "MIN_SEMITONE_DISTANCE": 0.75, "MIN_SNR_DB": 4.5, "NEIGHBOUR_SPAN": 2.5, "NEIGHBOUR_DB": 10.0},
+  "PresenceFilter": {"OCTAVE_HOLD": 1.0},
+  "NoteDetector": {"ERROR_THRESHOLD": 50.0},
+  "KeyDetector": {"ALGORITHM": "Scale Match", "ROLLING_WINDOW": 50},
+  "ChordPredictor": {"SCORE_THRESHOLD": 0.08, "ROLLING_WINDOW": 0.5}
+ }
+}

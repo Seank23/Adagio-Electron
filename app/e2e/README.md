@@ -37,7 +37,7 @@ and each step moves the readout by exactly one hop (16 ms at 8 kHz and 128).
 | Repeat | repeat restarts the track… |
 | Step and reset | step: each step is one hop… |
 | Timeline | timeline: the overview zooms and pans… |
-| Spectrum and keyboard | switching to dB… · the piano and the spectrum grid draw… · sidebar: the chord badge matches… |
+| Spectrum and keyboard | the spectrum opens in dB… · the piano and the spectrum grid draw… · sidebar: the chord badge matches… |
 | Sidebar | sidebar: … the tonic is marked, and the top bar fills 90% |
 | Tuning | tuning: a tone at 452.9 Hz… |
 | Empty and drop | empty state: Close brings the drop card back… |

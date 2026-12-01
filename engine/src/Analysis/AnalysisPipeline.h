@@ -13,13 +13,6 @@ namespace Adagio
 {
 	class AnalysisStage;
 
-	struct Partial
-	{
-		int BinIndex = 0;
-		float Frequency = 0.0f;
-		float Magnitude = 0.0f;
-	};
-
 	struct Peak
 	{
 		float Frequency = 0.0f;
@@ -88,11 +81,11 @@ namespace Adagio
 		float MaskedReference = 0.0f;
 		double MaskedTimestamp = 0.0;
 
-		std::vector<float> SelectedFrequencies;
-		double SelectedTimestamp = 0.0;
-
 		std::vector<TrackedNote> TrackedNotes;
 		double TrackedTimestamp = 0.0;
+
+		std::map<int, double> GateHeldSeconds;
+		double GateTimestamp = 0.0;
 	};
 
 	struct AnalysisContext
@@ -109,11 +102,7 @@ namespace Adagio
 		std::vector<float> BinSmoothingSeconds;
 		std::vector<Peak> Peaks;
 		int Harmonics = 0;
-		float NoiseFloor = 0.0f;
-		float GateLevel = 0.0f;
 
-		std::vector<Partial> Partials;
-		std::vector<std::vector<int>> HarmonicGroups;
 		std::vector<Note> Notes;
 		std::optional<float> AvgTuningError;
 		std::map<int, float> KeyFrequencyHistogram;

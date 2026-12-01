@@ -17,13 +17,16 @@ namespace Adagio
 		float MIN_FREQ = 50.0f;
 		float MAX_FREQ = 4000.0f;
 		float MIN_PROMINENCE = 1.5f;
-		float MIN_SNR = 0.2f;
+		float MIN_SNR_DB = 6.0f;
 		float MIN_SEMITONE_DISTANCE = 0.5f;
+		// A peak more than NEIGHBOUR_DB under a louder one within NEIGHBOUR_SPAN of it is dropped. 0 turns it off.
+		float NEIGHBOUR_SPAN = 0.0f;
+		float NEIGHBOUR_DB = 20.0f;
 		int MAX_PEAKS = 16;
 		float SCORE_THRESHOLD = 0.25f;
 		std::string USE_INTERP_BINS = "Yes";
 
-		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(PeakExtractorSettings, MIN_FREQ, MAX_FREQ, MIN_PROMINENCE, MIN_SNR, MIN_SEMITONE_DISTANCE, MAX_PEAKS, SCORE_THRESHOLD, USE_INTERP_BINS)
+		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(PeakExtractorSettings, MIN_FREQ, MAX_FREQ, MIN_PROMINENCE, MIN_SNR_DB, MIN_SEMITONE_DISTANCE, NEIGHBOUR_SPAN, NEIGHBOUR_DB, MAX_PEAKS, SCORE_THRESHOLD, USE_INTERP_BINS)
 	};
 
 	class PeakExtractor : public ConfigurableStage<PeakExtractorSettings>
@@ -50,12 +53,16 @@ namespace Adagio
 			const float minSemitoneDistance = m_Settings.MIN_SEMITONE_DISTANCE;
 			const int maxPeaks = m_Settings.MAX_PEAKS;
 			const float minProminence = m_Settings.MIN_PROMINENCE;
-			const float minSnr = m_Settings.MIN_SNR;
+			const float minSnrDb = m_Settings.MIN_SNR_DB;
 			const float scoreThreshold = m_Settings.SCORE_THRESHOLD;
 			const std::string useInterpolatedBins = m_Settings.USE_INTERP_BINS;
+			const float neighbourSpan = m_Settings.NEIGHBOUR_SPAN;
+			// In the spectrum's own dB, which an HPS product multiplies by Harmonics + 1, as MIN_SNR_DB divides it back.
+			const float neighbourRatio = std::pow(10.0f, m_Settings.NEIGHBOUR_DB * (float)(context->Harmonics + 1) / 20.0f);
 
 			const float sampleRate = static_cast<float>(context->Frame.SampleRate);
 			const FrequencyAxis& axis = *context->FreqAxis;
+			const bool isLogAxis = axis.IsLog();
 			const float nyquist = sampleRate * 0.5f;
 			const float maxFreq = std::min(maxFreqSetting, nyquist);
 
@@ -92,25 +99,64 @@ namespace Adagio
 				float mag;
 				float specVal;
 				float prominence;
-				float whitened;
+				float floorDb;
 				float score;
+			};
+
+			auto isLocalMax = [&spectrum](size_t i)
+			{
+				return spectrum[i] > spectrum[i - 1] && spectrum[i] >= spectrum[i + 1];
+			};
+
+			auto topOf = [&](size_t i) -> InterpolatedPeak
+			{
+				if (useInterpolatedBins == "Yes" && isLogAxis)
+					return AnalysisUtils::LogParabolicPeak(spectrum, (int)i);
+				if (useInterpolatedBins == "Yes")
+					return { AnalysisUtils::ParabolicInterpolation(spectrum, (int)i), spectrum[i] };
+				return { (float)i, spectrum[i] };
+			};
+
+			// Whether another local maximum within neighbourSpan of the peak stands more than NEIGHBOUR_DB over it.
+			auto hasLouderNeighbour = [&](size_t peak, float freq, float height)
+			{
+				const float span = std::pow(2.0f, neighbourSpan / 12.0f);
+				const int first = std::max(1, (int)std::floor(axis.HzToFractionalBin(freq / span)));
+				const int last = std::min((int)bins - 2, (int)std::ceil(axis.HzToFractionalBin(freq * span)));
+				for (int j = first; j <= last; j++)
+				{
+					if (j == (int)peak || !isLocalMax((size_t)j))
+						continue;
+					const InterpolatedPeak other = topOf((size_t)j);
+					if (other.Magnitude > height * neighbourRatio && std::abs(12.0f * std::log2(axis.BinToHz(other.Bin) / freq)) <= neighbourSpan)
+						return true;
+				}
+				return false;
 			};
 
 			std::vector<PeakCandidate> candidates;
 			for (size_t i = startBin; i <= endBin; ++i)
 			{
 				// Fast local-maximum pre-check before computing the median
-				if (!(spectrum[i] > spectrum[i - 1] && spectrum[i] >= spectrum[i + 1]))
+				if (!isLocalMax(i))
 					continue;
 
-				// Prominence: how far this peak rises above its immediate neighbours
-				const float prominence = spectrum[i] - std::max(spectrum[i - 1], spectrum[i + 1]);
-				if (prominence < 0.05) // Global prominence rejection
-					continue;
-
-				// Compute whitened value: local median subtraction using a
-				// reusable scratch buffer and O(n) nth_element.
 				const size_t halfWidth = halfWidthAt(i);
+
+				const InterpolatedPeak top = topOf(i);
+				const float bin = top.Bin;
+				const float height = top.Magnitude;
+
+				// Prominence: how far this peak rises above its immediate neighbours. On a log axis they sit on its shoulders, higher
+				// the further the note is from a bin, so there it is measured down to the valleys instead.
+				const float prominence = isLogAxis
+					? height - AnalysisUtils::HigherValley(spectrum, i, halfWidth)
+					: spectrum[i] - std::max(spectrum[i - 1], spectrum[i + 1]);
+				if (prominence <= 0.0f)
+					continue;
+
+				// The local floor: the median over the whitening window, using a
+				// reusable scratch buffer and O(n) nth_element.
 				const size_t lo = (i > halfWidth) ? i - halfWidth : 0;
 				const size_t hi = std::min(bins - 1, i + halfWidth);
 				const size_t windowLen = hi - lo + 1;
@@ -124,22 +170,25 @@ namespace Adagio
 					float lower = *std::max_element(scratch.data(), scratch.data() + mid);
 					localMedian = (lower + localMedian) * 0.5f;
 				}
-				const float whitened = spectrum[i] - localMedian;
-
-				// SNR: whitened value above local median envelope
-				if (whitened < minSnr)
+				// Both gates are ratios to the local floor, so neither moves with the recording's level, the frame length or the
+				// transform's scale.
+				const float floorDb = AnalysisUtils::ToDb(localMedian);
+				const float snrDb = (AnalysisUtils::ToDb(height) - floorDb) / (float)(context->Harmonics + 1);
+				if (snrDb < minSnrDb)
 					continue;
 
 				// Local prominence rejection
 				if (prominence < minProminence * localMedian)
 					continue;
 
-				float bin = useInterpolatedBins == "Yes" ? ParabolicInterpolation(spectrum, static_cast<int>(i)) : (float)i;
 				const float freq = axis.BinToHz(bin);
 				if (freq < minFreq || freq > maxFreq)
 					continue;
 
-				candidates.push_back({ i, freq, data[i], spectrum[i], prominence, whitened, 0.0f });
+				if (neighbourSpan > 0.0f && hasLouderNeighbour(i, freq, height))
+					continue;
+
+				candidates.push_back({ i, freq, height, height, prominence, floorDb, 0.0f });
 			}
 
 			if (candidates.empty())
@@ -148,22 +197,22 @@ namespace Adagio
 				return;
 			}
 
-			// Score each candidate against references that belong to the frame rather
-			// than to the candidate set. This keeps Score comparable between frames,
-			// which is what the key and chord histograms accumulate.
-			const float noiseFloorDb = AnalysisUtils::ToDb(AnalysisUtils::Median(spectrum, startBin, endBin));
+			// Score each candidate against its own local floor and the frame's maximum, not against the candidate set, so Score
+			// stays comparable between frames for the key and chord histograms.
 			float maxSpec = spectrum[startBin];
 			for (size_t i = startBin; i <= endBin; ++i)
 				maxSpec = std::max(maxSpec, spectrum[i]);
+			for (const PeakCandidate& c : candidates)
+				maxSpec = std::max(maxSpec, c.specVal);
 
 			constexpr float wSnr = 0.25f;
 			constexpr float wMag = 0.30f;
 			constexpr float wProm = 0.45f;
 			for (auto& c : candidates)
 			{
-				const float normSnr = AnalysisUtils::NormaliseAboveFloor(c.whitened, noiseFloorDb, context->Harmonics);
+				const float normSnr = AnalysisUtils::NormaliseAboveFloor(c.specVal, c.floorDb, context->Harmonics);
 				const float normMag = (maxSpec > 0.0f) ? std::min(1.0f, c.specVal / maxSpec) : 0.0f;
-				const float normProm = AnalysisUtils::NormaliseAboveFloor(c.prominence, noiseFloorDb, context->Harmonics);
+				const float normProm = AnalysisUtils::NormaliseAboveFloor(c.prominence, c.floorDb, context->Harmonics);
 				c.score = wSnr * normSnr + wMag * normMag + wProm * normProm;
 			}
 
@@ -246,11 +295,12 @@ namespace Adagio
 					"min": 0.001,
 					"max": 20.0
 				},
-				"MIN_SNR": {
+				"MIN_SNR_DB": {
 					"name": "Min SNR Above Local Floor",
 					"type": "float",
-					"min": 0.001,
-					"max": 30.0
+					"unit": "dB",
+					"min": 0.0,
+					"max": 40.0
 				},
 				"MIN_SEMITONE_DISTANCE": {
 					"name": "Min Peak Distance",
@@ -258,6 +308,20 @@ namespace Adagio
 					"unit": "st",
 					"min": 0.25,
 					"max": 3.0
+				},
+				"NEIGHBOUR_SPAN": {
+					"name": "Neighbour Span",
+					"type": "float",
+					"unit": "st",
+					"min": 0.0,
+					"max": 3.0
+				},
+				"NEIGHBOUR_DB": {
+					"name": "Max Depth Under Neighbour",
+					"type": "float",
+					"unit": "dB",
+					"min": 0.0,
+					"max": 60.0
 				},
 				"MAX_PEAKS": {
 					"name": "Max Peaks",
@@ -277,24 +341,6 @@ namespace Adagio
 					"options": ["Yes","No"]
 				}
 			})json");
-		}
-
-	private:
-		float ParabolicInterpolation(const std::vector<float>& data, int k) const
-		{
-			if (k <= 0 || k >= static_cast<int>(data.size()) - 1)
-				return static_cast<float>(k);
-
-			const float alpha = data[k - 1];
-			const float beta = data[k];
-			const float gamma = data[k + 1];
-
-			const float denominator = alpha - 2.0f * beta + gamma;
-			if (std::abs(denominator) < 1e-6f)
-				return static_cast<float>(k);
-
-			const float delta = 0.5f * (alpha - gamma) / denominator;
-			return static_cast<float>(k) + delta;
 		}
 	};
 }

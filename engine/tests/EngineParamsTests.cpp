@@ -63,11 +63,11 @@ TEST_CASE("Any one value, or several, may be set")
 
 	REQUIRE(Adagio::UpdateEngineParams(params, { {"hopSize", 256} }, error));
 	CHECK(params.Analysis.HopSize == 256);
-	CHECK(params.Analysis.FrameLength == 4096);
+	CHECK(params.Analysis.FrameLength == Adagio::Protocol::FrameLengthDefault);
 
-	REQUIRE(Adagio::UpdateEngineParams(params, { {"sampleRate", 16000}, {"frameLength", 8192} }, error));
+	REQUIRE(Adagio::UpdateEngineParams(params, { {"sampleRate", 16000}, {"frameLength", 2048} }, error));
 	CHECK(params.Analysis.SampleRate == 16000.0f);
-	CHECK(params.Analysis.FrameLength == 8192);
+	CHECK(params.Analysis.FrameLength == 2048);
 	CHECK(params.Analysis.HopSize == 256);
 
 	for (int rate : Adagio::Protocol::SampleRates)
