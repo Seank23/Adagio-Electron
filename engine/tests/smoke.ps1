@@ -477,14 +477,14 @@ try {
     }
 
     Test-Case 'a setting is validated against its own schema' {
-        $bad = Invoke-EngineCommand -Cmd 'setAnalysisSetting' -Arguments @{ stage = 'FFTProcessor'; key = 'WINDOW'; value = 'Gaussian' }
+        $bad = Invoke-EngineCommand -Cmd 'setAnalysisSetting' -Arguments @{ stage = 'CQTProcessor'; key = 'WINDOW'; value = 'Gaussian' }
         if ($bad.ok) { throw 'the engine accepted a window function it does not have' }
 
-        $good = Invoke-EngineCommand -Cmd 'setAnalysisSetting' -Arguments @{ stage = 'FFTProcessor'; key = 'WINDOW'; value = 'Hann' }
+        $good = Invoke-EngineCommand -Cmd 'setAnalysisSetting' -Arguments @{ stage = 'CQTProcessor'; key = 'WINDOW'; value = 'Hann' }
         if (-not $good.ok) { throw "a valid setting was refused: $($good.error)" }
 
         $schema = (Invoke-EngineCommand -Cmd 'getAnalysisSchema').value
-        $window = $schema.stages | Where-Object { $_.name -eq 'FFTProcessor' } | ForEach-Object { $_.settings } | Where-Object { $_.key -eq 'WINDOW' }
+        $window = $schema.stages | Where-Object { $_.name -eq 'CQTProcessor' } | ForEach-Object { $_.settings } | Where-Object { $_.key -eq 'WINDOW' }
         if ($window.value -ne 'Hann') { throw "the schema still reports $($window.value)" }
     }
 
@@ -519,49 +519,49 @@ try {
 
     Test-Case 'the schema names the pipeline in force and lists every built-in' {
         $schema = (Invoke-EngineCommand -Cmd 'getAnalysisSchema').value
-        if ($schema.activePipeline -ne 'hps') { throw "expected hps in force, got '$($schema.activePipeline)'" }
+        if ($schema.activePipeline -ne 'constantQ') { throw "expected constantQ in force, got '$($schema.activePipeline)'" }
         $ids = @($schema.pipelines | ForEach-Object { $_.id }) -join ','
-        if ($ids -ne 'hps,partialTracking,constantQ') { throw "expected hps,partialTracking,constantQ, got $ids" }
-        if ($schema.stages.Count -ne 9) { throw "expected 9 stages, got $($schema.stages.Count)" }
+        if ($ids -ne 'constantQ,hps') { throw "expected constantQ,hps, got $ids" }
+        if ($schema.stages.Count -ne 8) { throw "expected 8 stages, got $($schema.stages.Count)" }
     }
 
     Test-Case 'pipelines.json holds the changed values, and never the A4 reference' {
         Invoke-EngineCommand -Cmd 'setAnalysisSetting' -Arguments @{ stage = 'NoteDetector'; key = 'A440_TUNING'; value = 442.0 } | Out-Null
-        $file = Read-PipelinesFile { param($f) (Get-FileSetting $f 'hps' 'FFTProcessor' 'WINDOW') -eq 'Hann' }
+        $file = Read-PipelinesFile { param($f) (Get-FileSetting $f 'constantQ' 'CQTProcessor' 'WINDOW') -eq 'Hann' }
         if ($null -eq $file) { throw "$pipelinesPath did not get the Hann window within 2 s" }
-        if ($file.active -ne 'hps') { throw "expected active hps, got $($file.active)" }
+        if ($file.active -ne 'constantQ') { throw "expected active constantQ, got $($file.active)" }
         # Only changes are stored, so a later default reaches every setting left alone.
         if ($file.version -ne 2) { throw "expected file version 2, got $($file.version)" }
-        if ($null -ne (Get-FileSetting $file 'hps' 'NoteDetector' 'ERROR_THRESHOLD')) { throw 'the file stores an unchanged value' }
-        if ($null -ne (Get-FileSetting $file 'hps' 'NoteDetector' 'A440_TUNING')) { throw 'the file stores the per-track A4 reference' }
+        if ($null -ne (Get-FileSetting $file 'constantQ' 'NoteDetector' 'ERROR_THRESHOLD')) { throw 'the file stores an unchanged value' }
+        if ($null -ne (Get-FileSetting $file 'constantQ' 'NoteDetector' 'A440_TUNING')) { throw 'the file stores the per-track A4 reference' }
     }
 
     Test-Case 'a switch answers the new schema after an analysisReset, and carries A4 over' {
         $script:Events = @()
-        $reply = Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments 'partialTracking'
+        $reply = Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments 'hps'
         if (-not $reply.ok) { throw "switch refused: $($reply.error)" }
-        if ($reply.value.activePipeline -ne 'partialTracking') { throw "the reply names $($reply.value.activePipeline)" }
-        if ($reply.value.stages.Count -ne 10) { throw "expected 10 stages, got $($reply.value.stages.Count)" }
+        if ($reply.value.activePipeline -ne 'hps') { throw "the reply names $($reply.value.activePipeline)" }
+        if ($reply.value.stages.Count -ne 9) { throw "expected 9 stages, got $($reply.value.stages.Count)" }
         if (-not ($script:Events | Where-Object { $_.type -eq 'analysisReset' })) { throw 'no analysisReset event before the reply' }
         if ((Get-SchemaSetting $reply.value 'NoteDetector' 'A440_TUNING').value -ne 442) { throw 'the A4 reference did not come across' }
         $schema = (Invoke-EngineCommand -Cmd 'getAnalysisSchema').value
-        if ($schema.activePipeline -ne 'partialTracking' -or $schema.stages.Count -ne 10) { throw 'getAnalysisSchema disagrees with the switch' }
+        if ($schema.activePipeline -ne 'hps' -or $schema.stages.Count -ne 9) { throw 'getAnalysisSchema disagrees with the switch' }
     }
 
     Test-Case 'a switch to a pipeline the engine does not have is refused by name' {
         $reply = Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments 'nope'
         if ($reply.ok) { throw 'the engine switched to a pipeline it does not have' }
         if ($reply.error -ne "There is no pipeline 'nope'.") { throw "unexpected refusal: $($reply.error)" }
-        if ((Invoke-EngineCommand -Cmd 'getAnalysisSchema').value.activePipeline -ne 'partialTracking') { throw 'the refusal changed the pipeline' }
+        if ((Invoke-EngineCommand -Cmd 'getAnalysisSchema').value.activePipeline -ne 'hps') { throw 'the refusal changed the pipeline' }
     }
 
     Test-Case 'a change reaches the file within 1.5 s, under the pipeline in force' {
         $reply = Invoke-EngineCommand -Cmd 'setAnalysisSetting' -Arguments @{ stage = 'KeyDetector'; key = 'ROLLING_WINDOW'; value = 30.0 }
         if (-not $reply.ok) { throw "refused: $($reply.error)" }
-        $file = Read-PipelinesFile { param($f) $f.active -eq 'partialTracking' -and (Get-FileSetting $f 'partialTracking' 'KeyDetector' 'ROLLING_WINDOW') -eq 30 } 1500
+        $file = Read-PipelinesFile { param($f) $f.active -eq 'hps' -and (Get-FileSetting $f 'hps' 'KeyDetector' 'ROLLING_WINDOW') -eq 30 } 1500
         if ($null -eq $file) { throw 'the file did not follow within 1.5 s' }
-        if ((Get-FileSetting $file 'hps' 'FFTProcessor' 'WINDOW') -ne 'Hann') { throw "the other pipeline's values were lost" }
-        if ($null -ne (Get-FileSetting $file 'partialTracking' 'NoteDetector' 'A440_TUNING')) { throw 'the file stores the per-track A4 reference' }
+        if ((Get-FileSetting $file 'constantQ' 'CQTProcessor' 'WINDOW') -ne 'Hann') { throw "the other pipeline's values were lost" }
+        if ($null -ne (Get-FileSetting $file 'hps' 'NoteDetector' 'A440_TUNING')) { throw 'the file stores the per-track A4 reference' }
     }
 
     Test-Case 'restoring the defaults answers them, A4 included, and the file follows' {
@@ -571,11 +571,10 @@ try {
         if ($window.value -ne $window.default) { throw "expected the default $($window.default), got $($window.value)" }
         if ((Get-SchemaSetting $reply.value 'NoteDetector' 'A440_TUNING').value -ne 440) { throw 'the A4 reference was not restored' }
         # The default is no change, so the restored value leaves the file rather than being written as the default.
-        $file = Read-PipelinesFile { param($f) $f.active -eq 'partialTracking' -and $null -eq (Get-FileSetting $f 'partialTracking' 'KeyDetector' 'ROLLING_WINDOW') } 1500
+        $file = Read-PipelinesFile { param($f) $f.active -eq 'hps' -and $null -eq (Get-FileSetting $f 'hps' 'KeyDetector' 'ROLLING_WINDOW') } 1500
         if ($null -eq $file) { throw 'the file did not follow within 1.5 s' }
     }
-    # The cases below run on the default pipeline, as they did before there was a choice.
-    Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments 'hps' | Out-Null
+    # The cases below stay on hps: those with a file open read a linear spectrum, whose bins double with the frame.
 
     Write-Host "`nEngine parameters with no file"
     Test-Case 'status reports the analysis parameters' {
@@ -597,7 +596,7 @@ try {
     }
 
     Test-Case 'a value off its list is refused with the list, and changes nothing' {
-        $reply = Invoke-EngineCommand -Cmd 'setEngineParams' -Arguments @{ hopSize = 100; frameLength = 8192 }
+        $reply = Invoke-EngineCommand -Cmd 'setEngineParams' -Arguments @{ hopSize = 100; frameLength = 2048 }
         if ($reply.ok) { throw 'the engine accepted a hop of 100' }
         if ($reply.error -ne 'hopSize is one of 32, 64, 128 or 256.') { throw "unexpected refusal: $($reply.error)" }
         $analysis = (Get-Status).analysis
@@ -816,13 +815,13 @@ try {
             Invoke-EngineCommand -Cmd 'setEngineParams' -Arguments @{ sampleRate = 8000 } | Out-Null
         }
 
-        Test-Case 'a longer frame while playing doubles the spectrum, and the engine keeps answering' {
+        Test-Case 'a shorter frame while playing halves the spectrum, and the engine keeps answering' {
             Invoke-Commands @(@('seek', 0.0), 'play') | Out-Null
             $before = Wait-NewSpectrum
-            $reply = Invoke-EngineCommand -Cmd 'setEngineParams' -Arguments @{ frameLength = 8192 }
+            $reply = Invoke-EngineCommand -Cmd 'setEngineParams' -Arguments @{ frameLength = $defaults.frameLength / 2 }
             if (-not $reply.ok) { throw "refused: $($reply.error)" }
             $after = Wait-NewSpectrum
-            if ($after.count -ne 2 * $before.count) { throw "expected $(2 * $before.count) bins, got $($after.count)" }
+            if (2 * $after.count -ne $before.count) { throw "expected $($before.count / 2) bins, got $($after.count)" }
             $status = Get-Status
             if ($status.state -ne 'playing') { throw "expected playing, got $($status.state)" }
         }
@@ -865,7 +864,7 @@ try {
         Test-Case 'a switch while playing keeps the track playing and the analysis flowing' {
             $status = Get-Status
             if ($status.state -ne 'playing') { throw "expected to be playing already, got $($status.state)" }
-            $reply = Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments 'partialTracking'
+            $reply = Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments 'constantQ'
             if (-not $reply.ok) { throw "switch refused: $($reply.error)" }
             $script:Socket.ResetCounts()
             Start-Sleep -Milliseconds 500

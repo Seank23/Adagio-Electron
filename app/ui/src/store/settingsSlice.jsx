@@ -3,7 +3,7 @@ import { createSlice } from '@reduxjs/toolkit';
 const settingsSlice = createSlice({
     name: 'settings',
     initialState: {
-        showDecibels: false,
+        showDecibels: true,
         // 'system' follows the OS; 'dark' and 'light' force one.
         themeMode: 'system',
         repeat: false,

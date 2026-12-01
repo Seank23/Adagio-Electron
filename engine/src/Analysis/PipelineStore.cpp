@@ -9,9 +9,6 @@
 #include "Stages/NoteDetector.h"
 #include "Stages/PeakExtractor.h"
 #include "Stages/SpectrumFilterProcessor.h"
-#include "Stages/PartialExtractor.h"
-#include "Stages/HarmonicGrouper.h"
-#include "Stages/NoteSelector.h"
 #include "Stages/PresenceFilter.h"
 #include "Stages/CQTHarmonicSuppressor.h"
 #include "../Core/MessageQueue.h"
@@ -39,9 +36,6 @@ namespace Adagio
 			{ SpectrumFilterProcessor::Name, &MakeStage<SpectrumFilterProcessor> },
 			{ HPSDownsamplerProcessor::Name, &MakeStage<HPSDownsamplerProcessor> },
 			{ PeakExtractor::Name, &MakeStage<PeakExtractor> },
-			{ PartialExtractor::Name, &MakeStage<PartialExtractor> },
-			{ HarmonicGrouper::Name, &MakeStage<HarmonicGrouper> },
-			{ NoteSelector::Name, &MakeStage<NoteSelector> },
 			{ PresenceFilter::Name, &MakeStage<PresenceFilter> },
 			{ NoteDetector::Name, &MakeStage<NoteDetector> },
 			{ KeyDetector::Name, &MakeStage<KeyDetector> },
@@ -450,10 +444,27 @@ namespace Adagio
 	{
 		static const std::vector<PipelineDefinition> builtinPipelines = {
 			PipelineDefinition{
+				.ID = "constantQ",
+				.Name = "Constant-Q",
+				.Description = "A constant-Q transform: bins equally spaced in pitch, with shorter windows for higher notes, then picks peaks.",
+				.BuiltIn = true,
+				.Stages = {
+					BuiltInStage<CQTProcessor>(),
+					BuiltInStage<CQTHarmonicSuppressor>(),
+					BuiltInStage<PeakExtractor>({ .MAX_FREQ = 2000.0f, .MIN_PROMINENCE = 0.9f, .MIN_SNR_DB = 7.0f, .MIN_SEMITONE_DISTANCE = 0.75f, .NEIGHBOUR_SPAN = 2.5f, .NEIGHBOUR_DB = 10.0f, .SCORE_THRESHOLD = 0.0f }),
+					BuiltInStage<PresenceFilter>({ .OCTAVE_HOLD = 1.0f }),
+					BuiltInStage<NoteDetector>({ .ERROR_THRESHOLD = 50.0f }),
+					BuiltInStage<KeyDetector>({ .ROLLING_WINDOW = 50.0f, .ALGORITHM = "Scale Match" }),
+					BuiltInStage<KeyGate>(),
+					BuiltInStage<ChordPredictor>({ .ROLLING_WINDOW = 0.5f })
+				}
+			},
+			PipelineDefinition{
 				.ID = "hps",
 				.Name = "Harmonic Product Spectrum",
 				.Description = "The original pipeline: multiplies downsampled spectra so fundamentals stand out, then picks peaks.",
 				.BuiltIn = true,
+				.Stages = {
 					BuiltInStage<FFTProcessor>(),
 					BuiltInStage<SpectrumFilterProcessor>(),
 					BuiltInStage<HPSDownsamplerProcessor>(),
@@ -463,40 +474,6 @@ namespace Adagio
 					BuiltInStage<KeyDetector>({ .ROLLING_WINDOW = 50.0f, .ALGORITHM = "Scale Match" }),
 					BuiltInStage<KeyGate>(),
 					BuiltInStage<ChordPredictor>({ .BASS_BONUS = 2.5f, .BASS_BELOW = 127.0f })
-				}
-			},
-			PipelineDefinition{
-				.ID = "partialTracking",
-				.Name = "Partial Tracking",
-				.Description = "Finds partials, groups them into harmonic series and picks notes by salience.",
-				.BuiltIn = true,
-				.Stages = {
-					BuiltInStage<FFTProcessor>({ .WINDOW = "BlackmannHarris" }),
-					BuiltInStage<SpectrumFilterProcessor>(),
-					BuiltInStage<PartialExtractor>({ .GATE_DB = 3.0f }),
-					BuiltInStage<HarmonicGrouper>(),
-					BuiltInStage<NoteSelector>({ .STOP_DB = 40.0f, .MAX_NOTES = 16 }),
-					BuiltInStage<PresenceFilter>({ .OCTAVE_HOLD = 1.0f }),
-					BuiltInStage<NoteDetector>({ .ERROR_THRESHOLD = 50.0f }),
-					BuiltInStage<KeyDetector>({ .ROLLING_WINDOW = 50.0f, .ALGORITHM = "Scale Match" }),
-					BuiltInStage<KeyGate>(),
-					BuiltInStage<ChordPredictor>()
-				}
-			},
-			PipelineDefinition{
-				.ID = "constantQ",
-				.Name = "Constant-Q",
-				.Description = "A constant-Q transform: bins equally spaced in pitch, with shorter windows for higher notes, then picks peaks.",
-				.BuiltIn = true,
-				.Stages = {
-					BuiltInStage<CQTProcessor>(),
-					BuiltInStage<CQTHarmonicSuppressor>(),
-					BuiltInStage<PeakExtractor>({ .MAX_FREQ = 1000.0f, .MIN_PROMINENCE = 0.9f, .MIN_SNR_DB = 4.5f, .MIN_SEMITONE_DISTANCE = 0.75f, .NEIGHBOUR_SPAN = 2.5f, .NEIGHBOUR_DB = 10.0f, .SCORE_THRESHOLD = 0.0f }),
-					BuiltInStage<PresenceFilter>({ .OCTAVE_HOLD = 1.0f }),
-					BuiltInStage<NoteDetector>({ .ERROR_THRESHOLD = 50.0f }),
-					BuiltInStage<KeyDetector>({ .ROLLING_WINDOW = 50.0f, .ALGORITHM = "Scale Match" }),
-					BuiltInStage<KeyGate>(),
-					BuiltInStage<ChordPredictor>({ .ROLLING_WINDOW = 0.5f })
 				}
 			}
 		};

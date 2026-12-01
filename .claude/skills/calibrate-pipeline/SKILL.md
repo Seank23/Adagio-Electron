@@ -1,6 +1,6 @@
 ---
 name: calibrate-pipeline
-description: Calibrate an Adagio analysis pipeline's settings (constantQ, hps, partialTracking or a new one) against a sheet-music transcription of a recording. Transcribe the score into ground truth, align it to the audio, drive the real engine over its socket frame by frame, score every frame with a melody- and chord-weighted metric, and sweep settings, biggest levers first, until a target or iteration cap. Then report the best settings with reasons and the pipeline fixes the plateau points to, and optionally make them the pipeline's built-in defaults. Use this whenever the user wants to tune, calibrate, fit, benchmark or evaluate pipeline or stage settings or defaults on a real song, PDF score, MIDI or chord chart; to measure how accurate Adagio's notes, chords or key are on a track; to compare pipelines on real music; or to repeat the How Deep Is Your Love calibration on another track or algorithm. Use it even when the user doesn't say "calibrate".
+description: Calibrate an Adagio analysis pipeline's settings (constantQ, hps or a new one) against a sheet-music transcription of a recording. Transcribe the score into ground truth, align it to the audio, drive the real engine over its socket frame by frame, score every frame with a melody- and chord-weighted metric, and sweep settings, biggest levers first, until a target or iteration cap. Then report the best settings with reasons and the pipeline fixes the plateau points to, and optionally make them the pipeline's built-in defaults. Use this whenever the user wants to tune, calibrate, fit, benchmark or evaluate pipeline or stage settings or defaults on a real song, PDF score, MIDI or chord chart; to measure how accurate Adagio's notes, chords or key are on a track; to compare pipelines on real music; or to repeat the How Deep Is Your Love calibration on another track or algorithm. Use it even when the user doesn't say "calibrate".
 ---
 
 # Calibrating an analysis pipeline against a transcription
@@ -9,8 +9,10 @@ The first calibration (constantQ on 60 s of *How Deep Is Your Love*, 2026-11-23)
 on this skill's metric in 100 engine runs, and became constantQ's built-in defaults. This skill is that session's method
 and harness, generalised. `references/case-hdiyl-constantq.md` has what it found, and `references/case-takeonme-constantq.md`
 which of those values carried over to a second track; read both before planning a new run.
-`references/case-hps-partialtracking.md` calibrates the other two built-ins on both tracks at once, ranked by their mean
-(2026-11-30), with the helpers for that (`scripts/multitrack/`).
+`references/case-hps-partialtracking.md` calibrates hps on both tracks at once, ranked by their mean (2026-11-30), with
+the helpers for that (`scripts/multitrack/`). It also covers partialTracking, which scored lowest of the three and was
+removed on 2026-12-01. `references/case-defaults-2026-12-01.md` scores the defaults the user chose that day for a wider
+range of tracks (constantQ the default, at 0.846 against its calibrated 0.870 here): start a new run from those numbers.
 
 `$SKILL` below is this skill's directory, and `$W` is the workspace for one track.
 
@@ -109,8 +111,7 @@ The order that worked, and why:
    distort every other comparison.
 2. **What gets through peak picking.** On constantQ, PeakExtractor `SCORE_THRESHOLD` × `MIN_PROMINENCE`, swept
    jointly, moved the score 0.53 → 0.80. Everything downstream works on what this stage passes. For `hps` it is the same
-   stage after the HPS downsampler; for `partialTracking`, PartialExtractor's gate and NoteSelector's note count and dB
-   range.
+   stage after the HPS downsampler.
 3. **Label stages** (KeyDetector algorithm and window, ChordPredictor's cost and bass bonus). Only the chord and key
    columns move, but their best values depend on how many notes come through: settle peak picking first. On hps at its
    defaults' 1.7 notes a frame, a 50 s Scale Match key took HDIYL's key column from 0.62 to 0.08; at 14 notes it was
@@ -121,8 +122,8 @@ The order that worked, and why:
 6. **Back to the chord stage**, offline on the best runs (step 7). Its note cost is a share of the pitch-class histogram,
    so its best value moves with the note count.
 7. **The spectrum stage last** (CQT window, bins per octave, filter scale; FFT window, HPS harmonics). On the first track
-   nothing beat constantQ's. On partialTracking the Blackman-Harris window then let PartialExtractor's gate drop a dB,
-   which with the Hamming window had cost 0.008: revisit the gate after the window.
+   nothing beat constantQ's. A new window can move peak picking's best gate (partialTracking's dropped a dB under
+   Blackman-Harris, where with the Hamming window that had cost 0.008): revisit the gate after the window.
 
 **More than one track**: run every config on each track (each at its own A4) and rank by the mean. `scripts/multitrack/`
 has the helpers (`campaign.json` names the tracks; `pair.py`, `both.py`, `mk.py`, and `chordgrid.py` for the chord stage).
@@ -199,10 +200,9 @@ Give the full paths of the log, the frames and the final config.
   temporary test case (`pipeline->SetSetting`).
   - A test that compares against stages built by hand needs the pipeline's values. Read them from its schema, and hold
     the schema in a local first, because a range-for over `GetSchemaJson().at(...)` dangles.
-  - Give a case the calibrated values break its own `doctest::should_fail()` test that says why, as the A10 tests do,
-    so the rest of the original test keeps guarding.
-  - On hps and partialTracking: Blackman-Harris gave a C2 its 6th partial as a note at a frame of 2048, and a
-    pipeline-switch test pinned `ERROR_THRESHOLD`.
+  - Give a case the calibrated values break its own `doctest::should_fail()` test that says why, so the rest of the
+    original test keeps guarding.
+  - A pipeline-switch test pinned `ERROR_THRESHOLD` when hps was calibrated.
 - Verify: rerun `iterate.py` with a config holding only `"a4"`. A fresh pipeline must reproduce the best run's score
   exactly.
 - Update CLAUDE.md's pipeline paragraph and CHANGELOG `[Unreleased]`. Say that `app/engine-bin` is stale until
@@ -217,7 +217,7 @@ Give the full paths of the log, the frames and the final config.
   `iterate.py` retries a dropped run three times on a fresh engine. At ~15 notes a frame the timeouts came every other
   run. 32 a round trip stopped them but doubled the run time (~205 s), so keep 64 and let the retries run. The last
   retry now uses 32, and a config that fails all three is skipped with a message instead of stopping the batch. Dense
-  partialTracking runs still failed three times now and then: rerun a skipped config on its own, between batches.
+  runs (12–16 notes a frame) still failed three times now and then: rerun a skipped config on its own, between batches.
 - **`restorePipelineDefaults` resets A4 too**, so `apply()` sets A4 last, and every config that wants it must carry it.
 - **Label-stage sweeps don't change the note columns.** If they do, something else changed.
 - **The total can be gamed by reporting more notes.** Watch n/f and F1 (`references/metric.md`). Say in the report what

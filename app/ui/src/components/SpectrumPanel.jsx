@@ -12,8 +12,8 @@ import { formatSmoothingSummary } from '../utils/format';
 import { MIN_FREQ } from '../constants';
 
 const SCALES = [
-    { label: 'Linear', value: false },
     { label: 'dB', value: true },
+    { label: 'Linear', value: false },
 ];
 
 // 50, 4000 → '50 Hz – 4 kHz'

@@ -1,8 +1,7 @@
 // Regression tests for the analysis findings in the architecture review.
 //
-// The cases marked doctest::should_fail reproduce bugs that a later change fixes:
-// Phase 2 for most, the Note Selection plan for A10. They are decorated rather
-// than left plainly failing so `ctest` can gate merges in the meantime. When the
+// The cases marked doctest::should_fail reproduce bugs that a later change fixes.
+// They are decorated rather than left plainly failing so `ctest` can gate merges in the meantime. When the
 // fix lands, the decoration itself starts failing, which is the signal to delete
 // it and keep the assertion.
 #include "../src/Analysis/AnalysisPipeline.h"
@@ -17,16 +16,6 @@
 #include "../src/Analysis/Stages/KeyDetector.h"
 #include "../src/Analysis/Stages/NoteDetector.h"
 #include "../src/Analysis/Stages/PeakExtractor.h"
-#include "../src/Analysis/Stages/SpectrumFilterProcessor.h"
-
-// The Note Selection plan's three stages, which its third commit adds. The cases that
-// read them directly compile in once they exist; take the guard off then.
-#if __has_include("../src/Analysis/NoteSelector.h")
-#define ADAGIO_NOTE_SELECTION 1
-#include "../src/Analysis/Stages/HarmonicGrouper.h"
-#include "../src/Analysis/Stages/NoteSelector.h"
-#include "../src/Analysis/Stages/PartialExtractor.h"
-#endif
 
 #include <doctest/doctest.h>
 
@@ -613,7 +602,7 @@ TEST_CASE("F1: a chord root's presence is measured in seconds")
 TEST_CASE("F1: the production pipeline reads the same key and chords at every speed")
 {
 	// The hop is fixed in wall time, so 0.5x, 1x and 2x analyse the source every 128,
-	// 256 and 512 samples. The first test to run HPS: it builds the default pipeline.
+	// 256 and 512 samples. It builds the default pipeline, constantQ.
 	constexpr uint32_t sampleRate = 8000;
 	const std::vector<std::vector<int>> progression = {
 		{ 60, 64, 67 },   // C
@@ -740,16 +729,12 @@ TEST_CASE("the analysis event sends the tuning error, or null with none")
 	CHECK(Adagio::AnalysisPipeline::GetResultJson(result).at("value").at("avgTuningError").get<double>() == doctest::Approx(-3.5));
 }
 
-// A10 and the Note Selection plan. HPS gives every partial an image a twelfth below
-// it, and PeakExtractor reports images and partials alike as notes. The plan replaces
-// both with PartialExtractor, HarmonicGrouper and NoteSelector, behind SpectrumFilter.
+// Synthesised tones, run through whole built-in pipelines frame by frame.
 namespace
 {
 	constexpr double PiD = 3.14159265358979323846;
 	constexpr uint32_t AnalysisRate = 8000;
 	constexpr int AnalysisHop = 256;
-	// The built-in pipeline the plan's stages make up.
-	const std::string PartialPipeline = "partialTracking";
 
 	struct Component
 	{
@@ -774,7 +759,7 @@ namespace
 		return components;
 	}
 
-	// Partials at 1/k amplitude, the shape the plan measured with.
+	// Partials at 1/k amplitude.
 	std::vector<Component> HarmonicTone(double fundamentalHz, int partials, float gain = 1.0f)
 	{
 		return Tone(fundamentalHz, partials, [gain](int k) { return gain / static_cast<float>(k); });
@@ -854,306 +839,6 @@ namespace
 		}
 		return false;
 	}
-
-	// The share of each pitch class in the score-weighted note weight of every frame,
-	// which is what the key and chord histograms accumulate.
-	std::array<double, 12> PitchClassShare(const std::vector<std::vector<Adagio::Note>>& frames)
-	{
-		std::array<double, 12> share{};
-		double total = 0.0;
-		for (const std::vector<Adagio::Note>& notes : frames)
-		{
-			for (const Adagio::Note& note : notes)
-			{
-				share[note.Midi % 12] += note.PeakInfo.Score;
-				total += note.PeakInfo.Score;
-			}
-		}
-		for (double& value : share)
-			value = total > 0.0 ? value / total : 0.0;
-		return share;
-	}
-}
-
-TEST_CASE("A10: a single tone gives one note per frame")
-{
-	// HPS and PeakExtractor gave a C4 sine 3 notes a frame, 29% of its weight on F, and a
-	// C3 with 8 harmonics 11. Only the spectrum's own peaks can be notes now, and each
-	// note explains its harmonics away before the next is picked. The level and the
-	// frame length must not matter, except that a C2 in a frame of 2,048 has a test of
-	// its own below. A note without its fundamental is named by its lowest partial, an
-	// octave up; the plan lists that among its risks.
-	const double c2 = PitchHz(36);
-	const double c3 = PitchHz(48);
-
-	struct ToneCase
-	{
-		std::string Name;
-		std::vector<Component> Components;
-		int Midi;
-	};
-
-	const std::vector<ToneCase> cases = {
-		{ "C4, pure sine", HarmonicTone(PitchHz(60), 1), 60 },
-		{ "C3, 8 harmonics", HarmonicTone(c3, 8), 48 },
-		{ "C2, 12 harmonics", HarmonicTone(c2, 12), 36 },
-		{ "C3, odd harmonics only", Tone(c3, 8, [](int k) { return k % 2 == 1 ? 1.0f / k : 0.0f; }), 48 },
-		{ "C3 without its fundamental", Tone(c3, 8, [](int k) { return k > 1 ? 1.0f / k : 0.0f; }), 60 },
-		{ "C6, 4 harmonics", HarmonicTone(PitchHz(84), 4), 84 },
-		{ "C2, piano-like, 16 partials", Tone(c2, 16, [](int k) { return 1.0f / k; }, 1e-4), 36 },
-	};
-
-	for (const ToneCase& testCase : cases)
-	{
-		for (double gainDb : { 0.0, -40.0 })
-		{
-			for (uint32_t frameLength : { 2048u, 4096u, 8192u })
-			{
-				if (testCase.Midi == 36 && frameLength == 2048)
-					continue;
-
-				CAPTURE(testCase.Name);
-				CAPTURE(gainDb);
-				CAPTURE(frameLength);
-				std::unique_ptr<Adagio::AnalysisPipeline> pipeline = BuiltInPipeline(PartialPipeline);
-				const auto frames = DetectNotes(*pipeline, Synthesize(testCase.Components, 4.0, 60.0, gainDb), frameLength);
-				REQUIRE_FALSE(frames.empty());
-
-				size_t wrong = 0;
-				for (const std::vector<Adagio::Note>& notes : frames)
-				{
-					if (notes.size() != 1 || notes[0].Midi != testCase.Midi)
-						++wrong;
-				}
-				CHECK(wrong == 0);
-			}
-		}
-	}
-}
-
-TEST_CASE("A10: a C2 in a frame of 2,048 is one note" * doctest::should_fail())
-{
-	// The calibrated Blackman-Harris window adds the C2's 6th partial as a G4 beside it in
-	// every frame of 2,048 samples, the shortest the engine allows; the Hamming window it
-	// replaced gives the C2 alone, as both do at 4,096 and 8,192. Accepted with the
-	// calibration on real tracks (at 8,192); the decoration goes when a change fixes it.
-	const double c2 = PitchHz(36);
-	const std::vector<std::vector<Component>> tones = { HarmonicTone(c2, 12), Tone(c2, 16, [](int k) { return 1.0f / k; }, 1e-4) };
-
-	for (const std::vector<Component>& tone : tones)
-	{
-		for (double gainDb : { 0.0, -40.0 })
-		{
-			CAPTURE(gainDb);
-			std::unique_ptr<Adagio::AnalysisPipeline> pipeline = BuiltInPipeline(PartialPipeline);
-			const auto frames = DetectNotes(*pipeline, Synthesize(tone, 4.0, 60.0, gainDb), 2048);
-			REQUIRE_FALSE(frames.empty());
-
-			size_t wrong = 0;
-			for (const std::vector<Adagio::Note>& notes : frames)
-			{
-				if (notes.size() != 1 || notes[0].Midi != 36)
-					++wrong;
-			}
-			CHECK(wrong == 0);
-		}
-	}
-}
-
-TEST_CASE("A10: a C3 whose 2nd partial is 6 dB above its fundamental is one note" * doctest::should_fail())
-{
-	// The calibrated defaults keep the C3 but add its 2nd partial as a C4 beside it, in
-	// nearly every frame of 4,096 and 8,192 samples and in few of 2,048. Accepted with
-	// the calibration on real tracks; the decoration goes when a change fixes it.
-	const std::vector<Component> tone = Tone(PitchHz(48), 8, [](int k) { return k == 2 ? 2.0f : 1.0f / k; });
-
-	for (double gainDb : { 0.0, -40.0 })
-	{
-		for (uint32_t frameLength : { 2048u, 4096u, 8192u })
-		{
-			CAPTURE(gainDb);
-			CAPTURE(frameLength);
-			std::unique_ptr<Adagio::AnalysisPipeline> pipeline = BuiltInPipeline(PartialPipeline);
-			const auto frames = DetectNotes(*pipeline, Synthesize(tone, 4.0, 60.0, gainDb), frameLength);
-			REQUIRE_FALSE(frames.empty());
-
-			size_t wrong = 0;
-			for (const std::vector<Adagio::Note>& notes : frames)
-			{
-				if (notes.size() != 1 || notes[0].Midi != 48)
-					++wrong;
-			}
-			CHECK(wrong == 0);
-		}
-	}
-}
-
-TEST_CASE("A10: two notes sharing partials are both found in every frame")
-{
-	// HPS and PeakExtractor found both because they reported nearly every partial. The
-	// new stages must keep both while explaining harmonics away: G4 sits exactly on C3's
-	// 3rd partial and C4 on its 2nd, so each survives by what rises above C3's envelope
-	// there. E4's 2nd partial merges with C3's 5th, 14 cents away, and C3's series takes
-	// its 4th as C3's 10th, so its salience falls further below C3's than its level does:
-	// at -20 dB it crosses NoteSelector's STOP_DB of 30 in some frames, at -18 dB in none.
-	const double c3 = PitchHz(48);
-
-	struct PairCase
-	{
-		std::string Name;
-		std::vector<Component> Components;
-		int Low;
-		int High;
-	};
-
-	const std::vector<PairCase> cases = {
-		{ "C3 + G4 on its 3rd partial", Mix({ HarmonicTone(c3, 8), HarmonicTone(3.0 * c3, 8) }), 48, 67 },
-		{ "C3 + C4", Mix({ HarmonicTone(c3, 8), HarmonicTone(2.0 * c3, 8) }), 48, 60 },
-		{ "C3 + E4 at -15 dB", Mix({ HarmonicTone(c3, 8), HarmonicTone(PitchHz(64), 8, 0.178f) }), 48, 64 },
-	};
-
-	for (const PairCase& testCase : cases)
-	{
-		CAPTURE(testCase.Name);
-		std::unique_ptr<Adagio::AnalysisPipeline> pipeline = BuiltInPipeline(PartialPipeline);
-		const auto frames = DetectNotes(*pipeline, Synthesize(testCase.Components, 4.0));
-		REQUIRE_FALSE(frames.empty());
-
-		size_t missing = 0;
-		for (const std::vector<Adagio::Note>& notes : frames)
-		{
-			if (!HasNote(notes, testCase.Low) || !HasNote(notes, testCase.High))
-				++missing;
-		}
-		CHECK(missing == 0);
-	}
-}
-
-TEST_CASE("A10: two bass notes a semitone apart both come through")
-{
-	// 65 and 69 Hz are two bins apart at a frame of 4,096, inside the peak test's
-	// +-3 bins, so the fundamentals make one peak and the upper partials have to tell
-	// the notes apart. At the limit of the frame, so it asks for the pitch classes
-	// and an even split, not both notes in every frame. HPS's images split it 0.36 to
-	// 0.64; the new stages split it 0.49 to 0.51.
-	std::unique_ptr<Adagio::AnalysisPipeline> pipeline = BuiltInPipeline(PartialPipeline);
-	const auto frames = DetectNotes(*pipeline, Synthesize(Mix({ HarmonicTone(PitchHz(36), 12), HarmonicTone(PitchHz(37), 12) }), 4.0));
-	const std::array<double, 12> share = PitchClassShare(frames);
-
-	CAPTURE(share[0]);
-	CAPTURE(share[1]);
-	REQUIRE(share[0] + share[1] > 0.0);
-	CHECK(share[0] / (share[0] + share[1]) > 0.4);
-	CHECK(share[1] / (share[0] + share[1]) > 0.4);
-}
-
-TEST_CASE("A10: a triad in noise gives its three notes in every frame")
-{
-	// C3-E3-G3 with 8 harmonics each, at 10 dB SNR. HPS and PeakExtractor gave 14 notes a
-	// frame from it, adding their octaves and an image at C2.
-	const std::vector<Component> triad = Mix({ HarmonicTone(PitchHz(48), 8), HarmonicTone(PitchHz(52), 8), HarmonicTone(PitchHz(55), 8) });
-	std::unique_ptr<Adagio::AnalysisPipeline> pipeline = BuiltInPipeline(PartialPipeline);
-	const auto frames = DetectNotes(*pipeline, Synthesize(triad, 4.0, 10.0));
-	REQUIRE_FALSE(frames.empty());
-
-	size_t missing = 0;
-	for (const std::vector<Adagio::Note>& notes : frames)
-	{
-		if (!HasNote(notes, 48) || !HasNote(notes, 52) || !HasNote(notes, 55))
-			++missing;
-	}
-	CHECK(missing == 0);
-}
-
-TEST_CASE("A10: a triad in noise gives no other notes" * doctest::should_fail())
-{
-	// The same triad. PartialExtractor's calibrated gate of 4 dB lets the noise's own
-	// peaks through, and about two a frame become notes, from F4 up to B6. Accepted with
-	// the calibration on real tracks; the decoration goes when a change fixes it.
-	const std::vector<Component> triad = Mix({ HarmonicTone(PitchHz(48), 8), HarmonicTone(PitchHz(52), 8), HarmonicTone(PitchHz(55), 8) });
-	std::unique_ptr<Adagio::AnalysisPipeline> pipeline = BuiltInPipeline(PartialPipeline);
-	const auto frames = DetectNotes(*pipeline, Synthesize(triad, 4.0, 10.0));
-	REQUIRE_FALSE(frames.empty());
-
-	size_t extra = 0;
-	for (const std::vector<Adagio::Note>& notes : frames)
-	{
-		if (notes.size() != 3)
-			++extra;
-	}
-	CHECK(extra == 0);
-}
-
-TEST_CASE("A10: the spectrum leaves the pipeline as SpectrumFilter left it")
-{
-	// SpectrumFilter is the EQ for every stage after it, and none of them writes
-	// Magnitudes, so the screen shows the FFT after the EQ. The hps pipeline shows HPS's product.
-	const std::vector<float> signal = Synthesize(Mix({ HarmonicTone(PitchHz(48), 8), HarmonicTone(PitchHz(52), 8), HarmonicTone(PitchHz(55), 8) }), 1.0);
-	const Adagio::AudioFrame frame = FrameAt(signal, signal.size() / 2, 4096);
-	const std::unique_ptr<Adagio::AnalysisPipeline> pipeline = BuiltInPipeline(PartialPipeline);
-
-	// The FFT with the pipeline's own window, which isn't the stage default.
-	const nlohmann::json schema = pipeline->GetSchemaJson();
-	nlohmann::json window;
-	for (const auto& stage : schema.at("stages"))
-	{
-		for (const auto& setting : stage.at("settings"))
-		{
-			if (stage.at("name") == "FFTProcessor" && setting.at("key") == "WINDOW")
-				window = setting.at("value");
-		}
-	}
-	REQUIRE(window.is_string());
-
-	Adagio::AnalysisPipeline equaliser;
-	equaliser.AddStage(std::make_unique<Adagio::FFTProcessor>());
-	equaliser.AddStage(std::make_unique<Adagio::SpectrumFilterProcessor>());
-	std::string error;
-	REQUIRE(equaliser.SetSetting("FFTProcessor", "WINDOW", window, error));
-	const std::unique_ptr<Adagio::AnalysisResult> expected = equaliser.ProcessFrame(frame);
-	const std::unique_ptr<Adagio::AnalysisResult> actual = pipeline->ProcessFrame(frame);
-
-	const kfr::univector<float>& want = expected->Context->Magnitudes;
-	const kfr::univector<float>& got = actual->Context->Magnitudes;
-	CHECK(actual->Context->FreqAxis->BinFreq() == expected->Context->FreqAxis->BinFreq());
-	REQUIRE(got.size() == want.size());
-	size_t changed = 0;
-	for (size_t i = 0; i < want.size(); ++i)
-	{
-		if (got[i] != want[i])
-			++changed;
-	}
-	CHECK(changed == 0);
-}
-
-TEST_CASE("A10: no note is reported below SpectrumFilter's low cut")
-{
-	// A-flat 1 is 51.9 Hz: above NoteSelector's MIN_FREQ but below the EQ's low cut, so
-	// with the EQ in front its fundamental never reaches the stages. The note is still
-	// heard through its harmonics, an octave up.
-	const float lowCut = Adagio::SpectrumFilterProcessorSettings{}.LOW_CUT_C1;
-	REQUIRE(PitchHz(32) < lowCut);
-
-	std::unique_ptr<Adagio::AnalysisPipeline> pipeline = BuiltInPipeline(PartialPipeline);
-	const auto frames = DetectNotes(*pipeline, Synthesize(HarmonicTone(PitchHz(32), 8), 4.0));
-
-	size_t below = 0;
-	size_t heard = 0;
-	for (const std::vector<Adagio::Note>& notes : frames)
-	{
-		bool flat = false;
-		for (const Adagio::Note& note : notes)
-		{
-			if (note.PeakInfo.Frequency < lowCut)
-				++below;
-			if (note.Midi % 12 == 8)
-				flat = true;
-		}
-		if (flat)
-			++heard;
-	}
-	CHECK(below == 0);
-	CHECK(heard == frames.size());
 }
 
 TEST_CASE("A10: the production pipeline reads a C-F-G-C progression in C major")
@@ -1182,167 +867,12 @@ TEST_CASE("A10: the production pipeline reads a C-F-G-C progression in C major")
 		signal.insert(signal.end(), segment.begin(), segment.end());
 	}
 
-	std::unique_ptr<Adagio::AnalysisPipeline> pipeline = BuiltInPipeline(PartialPipeline);
+	std::unique_ptr<Adagio::AnalysisPipeline> pipeline = BuiltInPipeline();
 	std::string key;
 	for (size_t centre = 2048; centre + 2048 <= signal.size(); centre += AnalysisHop)
 		key = pipeline->ProcessFrame(FrameAt(signal, centre, 4096))->Context->PredictedKey.Name;
 	CHECK(key == "C Major");
 }
-
-#ifdef ADAGIO_NOTE_SELECTION
-namespace
-{
-	// The new stages in production order, without the notes, key and chords after them.
-	std::unique_ptr<Adagio::AnalysisResult> RunNoteSelection(const Adagio::AudioFrame& frame)
-	{
-		Adagio::AnalysisPipeline pipeline;
-		pipeline.AddStage(std::make_unique<Adagio::FFTProcessor>());
-		pipeline.AddStage(std::make_unique<Adagio::SpectrumFilterProcessor>());
-		pipeline.AddStage(std::make_unique<Adagio::PartialExtractor>());
-		pipeline.AddStage(std::make_unique<Adagio::HarmonicGrouper>());
-		pipeline.AddStage(std::make_unique<Adagio::NoteSelector>());
-		return pipeline.ProcessFrame(frame);
-	}
-
-	// The index of the partial nearest a frequency, or -1 with none.
-	int NearestPartial(const std::vector<Adagio::Partial>& partials, double hz)
-	{
-		int nearest = -1;
-		for (size_t i = 0; i < partials.size(); ++i)
-		{
-			if (nearest < 0 || std::abs(partials[i].Frequency - hz) < std::abs(partials[nearest].Frequency - hz))
-				nearest = static_cast<int>(i);
-		}
-		return nearest;
-	}
-
-	double ToDb(double ratio)
-	{
-		return 20.0 * std::log10(ratio);
-	}
-}
-
-TEST_CASE("A10: PartialExtractor finds one partial per harmonic and no sidelobes")
-{
-	// A bin must be the largest within +-3 bins, which a sidelobe never is beside its
-	// main lobe, and stand GATE_DB above the median of the 25 bins around it. Each
-	// partial's frequency is the parabola's vertex: up to 0.19 bins from the nearest bin
-	// here, which rounding to the bin would miss. The default gate of 4 dB also lets the
-	// noise floor's own bumps through, above the 8th partial and 79 dB or more below the
-	// fundamental here, so anything but a harmonic has to be 60 dB down.
-	const double c3 = PitchHz(48);
-	const std::vector<float> signal = Synthesize(HarmonicTone(c3, 8), 1.0);
-	const std::unique_ptr<Adagio::AnalysisResult> result = RunNoteSelection(FrameAt(signal, signal.size() / 2, 4096));
-	const std::vector<Adagio::Partial>& partials = result->Context->Partials;
-	const float binHz = result->Context->FreqAxis->BinFreq();
-
-	const int fundamental = NearestPartial(partials, c3);
-	REQUIRE(fundamental >= 0);
-	std::vector<bool> harmonic(partials.size(), false);
-	for (int k = 1; k <= 8; ++k)
-	{
-		CAPTURE(k);
-		const int index = NearestPartial(partials, k * c3);
-		harmonic[index] = true;
-		const Adagio::Partial& partial = partials[index];
-		CHECK(std::abs(partial.Frequency - k * c3) < 0.1 * binHz);
-		CHECK(partial.BinIndex == static_cast<int>(std::lround(k * c3 / binHz)));
-		CHECK(partial.Magnitude == result->Context->Magnitudes[partial.BinIndex]);
-	}
-	for (size_t i = 0; i < partials.size(); ++i)
-	{
-		if (harmonic[i])
-			continue;
-		CAPTURE(partials[i].Frequency);
-		CHECK(ToDb(partials[i].Magnitude / partials[fundamental].Magnitude) < -60.0);
-	}
-	CHECK(result->Context->NoiseFloor > 0.0f);
-	CHECK(result->Context->GateLevel > result->Context->NoiseFloor);
-}
-
-TEST_CASE("A10: HarmonicGrouper gives C3 a series holding its partials 2 to 8 in order")
-{
-	// Entry k - 1 of a partial's series is the partial nearest k times its frequency
-	// within MATCH_CENTS, or -1, for every multiple below Nyquist. The first entry is the
-	// partial itself. Past the 8th an entry is -1 or one of the noise floor's bumps that
-	// PartialExtractor's 4 dB gate lets through, 60 dB or more below the fundamental.
-	const double c3 = PitchHz(48);
-	const std::vector<float> signal = Synthesize(HarmonicTone(c3, 8), 1.0);
-	const std::unique_ptr<Adagio::AnalysisResult> result = RunNoteSelection(FrameAt(signal, signal.size() / 2, 4096));
-	const std::vector<Adagio::Partial>& partials = result->Context->Partials;
-	REQUIRE(result->Context->HarmonicGroups.size() == partials.size());
-
-	const int fundamental = NearestPartial(partials, c3);
-	REQUIRE(fundamental >= 0);
-	const std::vector<int>& series = result->Context->HarmonicGroups[fundamental];
-	// 30 x C3 is the last multiple below 4 kHz.
-	REQUIRE(series.size() == 30);
-	CHECK(series[0] == fundamental);
-	for (int k = 2; k <= 8; ++k)
-	{
-		CAPTURE(k);
-		REQUIRE(series[k - 1] >= 0);
-		CHECK(series[k - 1] == NearestPartial(partials, k * c3));
-		CHECK(partials[series[k - 1]].Frequency > partials[series[k - 2]].Frequency);
-	}
-	for (size_t k = 9; k <= series.size(); ++k)
-	{
-		CAPTURE(k);
-		if (series[k - 1] != -1)
-			CHECK(ToDb(partials[series[k - 1]].Magnitude / partials[fundamental].Magnitude) < -60.0);
-	}
-}
-
-TEST_CASE("A10: NoteSelector's salience is the plan's worked example")
-{
-	// Salience is the geometric mean of what remains of a partial's partials 1 to
-	// HARMONICS + 1, a missing one counting 30 dB below it. With partials at 1/k and the
-	// default HARMONICS of 3, C3 is the mean of 0, -6, -9.5 and -12 dB; its 2nd partial,
-	// C4, of C3's 2nd, 4th, 6th and 8th; its 3rd, G4, of C3's 3rd, 6th, 9th and 12th, so
-	// the tone has 12 partials rather than 8. A pure sine is (0 - 30 - 30 - 30) / 4 dB
-	// below its level: the noise floor's bumps its series may reach are lower than that.
-	// FindSalience(context, partial, residuals) is NoteSelector's own, given each partial
-	// whole, as before any pick.
-	const double c3 = PitchHz(48);
-	Adagio::NoteSelector selector;
-
-	{
-		const std::vector<float> signal = Synthesize(HarmonicTone(c3, 12), 1.0);
-		const std::unique_ptr<Adagio::AnalysisResult> result = RunNoteSelection(FrameAt(signal, signal.size() / 2, 4096));
-		Adagio::AnalysisContext& context = *result->Context;
-
-		std::vector<float> residuals;
-		for (const Adagio::Partial& partial : context.Partials)
-			residuals.push_back(partial.Magnitude);
-
-		const int fundamental = NearestPartial(context.Partials, c3);
-		REQUIRE(fundamental >= 0);
-		const double reference = context.Partials[fundamental].Magnitude;
-		const auto salienceDb = [&](double hz)
-		{
-			return ToDb(selector.FindSalience(&context, NearestPartial(context.Partials, hz), residuals) / reference);
-		};
-
-		CHECK(std::abs(salienceDb(c3) + 6.9) <= 1.0);
-		CHECK(std::abs(salienceDb(2.0 * c3) + 12.9) <= 1.0);
-		CHECK(std::abs(salienceDb(3.0 * c3) + 16.4) <= 1.0);
-	}
-
-	{
-		const std::vector<float> signal = Synthesize(HarmonicTone(PitchHz(60), 1), 1.0);
-		const std::unique_ptr<Adagio::AnalysisResult> result = RunNoteSelection(FrameAt(signal, signal.size() / 2, 4096));
-		Adagio::AnalysisContext& context = *result->Context;
-
-		std::vector<float> residuals;
-		for (const Adagio::Partial& partial : context.Partials)
-			residuals.push_back(partial.Magnitude);
-
-		const int sine = NearestPartial(context.Partials, PitchHz(60));
-		REQUIRE(sine >= 0);
-		CHECK(std::abs(ToDb(selector.FindSalience(&context, sine, residuals) / context.Partials[sine].Magnitude) + 22.5) <= 1.0);
-	}
-}
-#endif
 
 // HARMONIC-SUPPRESSOR-PLAN.md: CQTHarmonicSuppressor through the whole constantQ pipeline. The
 // cases on the stage alone are in CQTHarmonicSuppressorTests.cpp.
@@ -1415,7 +945,7 @@ namespace
 	const nlohmann::json OneOverK = { { "ROLLOFF_DB", 6.0f } };
 
 	// The suppressor told to take every partial of an 8-partial 1/k tone, octaves included.
-	// constantQ itself takes fewer and leaves the octaves alone, which a sung line often doubles.
+	// constantQ itself leaves the octaves alone, which a sung line often doubles.
 	const nlohmann::json EveryHarmonic = { { "HARMONICS", 7 }, { "SUPPRESS_OCTAVES", "Yes" }, { "ROLLOFF_DB", 6.0f } };
 
 	// How many frames hold one of the notes.

@@ -83,7 +83,7 @@
         "sampleRates": [4000, 8000, 16000],
         "sampleRateDefault": 8000,
         "frameLengths": [2048, 4096, 8192],
-        "frameLengthDefault": 4096,
+        "frameLengthDefault": 8192,
         "hopSizes": [32, 64, 128, 256],
         "hopSizeDefault": 128,
         "frameSmoothingMin": 1,

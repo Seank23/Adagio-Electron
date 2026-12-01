@@ -373,14 +373,15 @@ describe('SpectrumPanel', () => {
         expect(screen.queryByText(/smoothing/)).toBeNull();
     });
 
-    it('starts on a linear magnitude and switches to dB without asking the engine', async () => {
+    it('starts in dB, offered first, and switches to linear without asking the engine', async () => {
         const { store, engine } = renderWithEngine(<SpectrumPanel />);
         const scale = within(screen.getByRole('group', { name: 'Magnitude scale' }));
-        expect(scale.getByRole('button', { name: 'Linear' }).getAttribute('aria-pressed')).toBe('true');
-        fireEvent.click(scale.getByRole('button', { name: 'dB' }));
-        await flush();
-        expect(store.getState().settings.showDecibels).toBe(true);
+        expect(scale.getAllByRole('button').map(option => option.textContent)).toEqual(['dB', 'Linear']);
         expect(scale.getByRole('button', { name: 'dB' }).getAttribute('aria-pressed')).toBe('true');
+        fireEvent.click(scale.getByRole('button', { name: 'Linear' }));
+        await flush();
+        expect(store.getState().settings.showDecibels).toBe(false);
+        expect(scale.getByRole('button', { name: 'Linear' }).getAttribute('aria-pressed')).toBe('true');
         expect(engine.calls).toEqual([]);
     });
 });

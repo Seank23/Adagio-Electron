@@ -75,9 +75,9 @@ namespace
 			AddHill(spectrum, (float)NearestBin(rootBin, k), 1.0f / (float)k);
 	}
 
-	// The settings these cases are worked out for, not the stage's defaults, which are calibrated on recordings and
-	// would leave most of these series alone (4 harmonics, no octaves, 8 cents, a root 24 dB up, 12 dB an octave).
-	// A case's own settings go over them.
+	// The settings these cases are worked out for. The stage's defaults differ in two: they leave the octaves alone and
+	// expect 12 dB an octave, so they would lower these 1/k series' harmonics only a few dB. A case's own settings go
+	// over them.
 	const nlohmann::json CaseSettings = {
 		{ "HARMONICS", 7 }, { "MATCH_CENTS", 30 }, { "ROLLOFF_DB", 6.0f }, { "KEEP_DB", 6.0f },
 		{ "STRENGTH", 1.0f }, { "ROOT_DB", 12.0f }, { "SUPPRESS_OCTAVES", "Yes" }

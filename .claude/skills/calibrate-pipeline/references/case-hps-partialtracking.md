@@ -1,5 +1,8 @@
 # Case study: hps and partialTracking on both tracks, with the Key Gate (2026-11-30)
 
+partialTracking, and its PartialExtractor, HarmonicGrouper and NoteSelector stages, were removed from the engine on
+2026-12-01: at 0.822 it scored below hps (0.876) and constantQ on both tracks. Its sections here are kept as a record.
+
 The two older pipelines, calibrated on the same two recordings as constantQ (`case-hdiyl-constantq.md`,
 `case-takeonme-constantq.md`), each config run on both tracks and ranked by the mean of the two totals. Before it the
 Key Gate went into both pipelines, after KeyDetector as in constantQ, and ChordPredictor had become template-only (the
@@ -136,7 +139,8 @@ hps scores like constantQ, but at half again the notes a frame; held to 12 notes
 At the user's request the final settings became the two pipelines' overlays in `PipelineStore::BuiltInPipelines()`:
 
 - **hps:**
-  - `HPSDownsamplerProcessor { HARMONICS 3 }`
+  - `HPSDownsamplerProcessor { HARMONICS 3 }`: never made it into the commit (fb98968); on 2026-12-01 the user chose to
+    keep the stage's 2 (`case-defaults-2026-12-01.md`)
   - `PeakExtractor { MIN_PROMINENCE 0.75, MIN_SNR_DB 3, SCORE_THRESHOLD 0 }`
   - `NoteDetector { ERROR_THRESHOLD 50 }`
   - `KeyDetector { ROLLING_WINDOW 50, Scale Match }`

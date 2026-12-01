@@ -9,12 +9,12 @@ namespace Adagio
 {
 	struct CQTHarmonicSuppressorSettings
 	{
-		int HARMONICS = 4;
-		int MATCH_CENTS = 8;
+		int HARMONICS = 7;
+		int MATCH_CENTS = 30;
 		float ROLLOFF_DB = 12.0f;
 		float KEEP_DB = 6.0f;
 		float STRENGTH = 1.0f;
-		float ROOT_DB = 24.0f;
+		float ROOT_DB = 12.0f;
 		std::string SUPPRESS_OCTAVES = "No";
 
 

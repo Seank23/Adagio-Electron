@@ -322,18 +322,19 @@ test('the piano and the spectrum grid draw as soon as a track is open, before an
     await expect(page.getByText('50 Hz – 4 kHz')).toBeVisible();
 });
 
-test('switching to dB redraws the spectrum and leaves the keyboard as it was', async () => {
+test('the spectrum opens in dB, and switching to linear redraws it and leaves the keyboard as it was', async () => {
     session = await launch();
     const { app, page } = session;
     await openFile(app, page, fixtures.chord);
+    await expect(button(page, 'dB')).toHaveAttribute('aria-pressed', 'true');
     await stepFrames(page, 60);
     await expect(page.getByText('—', { exact: true })).toHaveCount(0);
     await page.waitForTimeout(200);
 
     const keyboard = await snapshot(page, 'Piano heatmap');
     const spectrum = await snapshot(page, 'Spectrum');
-    await button(page, 'dB').click();
-    await expect(button(page, 'dB')).toHaveAttribute('aria-pressed', 'true');
+    await button(page, 'Linear').click();
+    await expect(button(page, 'Linear')).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(() => snapshot(page, 'Spectrum')).not.toBe(spectrum);
     expect(await snapshot(page, 'Piano heatmap')).toBe(keyboard);
 });
@@ -374,6 +375,20 @@ test('tuning: a tone at 452.9 Hz is dropped at 440 and named A, in tune, at 452.
     const tuning = page.getByRole('slider', { name: 'A440 reference' });
     const tuningError = page.getByTitle(/^Tuning error/);
     await expect(tuning).toHaveAttribute('aria-valuenow', '440');
+
+    // The tone is alone in digital silence. constantQ gates each peak against its local floor, with no level gate, so
+    // there it names the transform's leakage as notes too: the test runs on hps. Both built-ins accept a note up to
+    // 50 cents off, so every pitch is near enough to one: narrow it to 25 first.
+    await page.getByRole('tab', { name: 'Settings' }).click();
+    await shownPipeline(page).click();
+    await page.getByText('Harmonic Product Spectrum', { exact: true }).click();
+    await expect(shownPipeline(page)).toHaveText('Harmonic Product Spectrum');
+    await stageHeader(page, 'Note Detector').click();
+    const threshold = page.getByRole('region', { name: 'Note Detector' }).getByRole('spinbutton', { name: 'Error Threshold' });
+    await threshold.fill('25');
+    await threshold.press('Enter');
+    await expect(threshold).toHaveValue('25.0');
+    await page.getByRole('tab', { name: 'Analysis' }).click();
 
     // About 50 cents sharp of A4 at 440 is past the error threshold: no key, and no error to show.
     await stepFrames(page, 20);
@@ -514,14 +529,16 @@ test('preferences: Ctrl+, and the cog open them on any screen, Esc returns to th
         };
     });
     await cog.click();
-    await expect(dialog.getByText(/^Version 0\.1\.0 · Updated \d{1,2} \w+ \d{4}$/)).toBeVisible();
+    // About reads the version from app/package.json at build time, so the test reads it from there too.
+    const version = require('../package.json').version.replace(/\./g, '\\.');
+    await expect(dialog.getByText(new RegExp(`^Version ${version} · Updated \\d{1,2} \\w+ \\d{4}$`))).toBeVisible();
     await dialog.getByRole('link', { name: /github\.com\/Seank23\/Adagio-Electron/ }).click();
     await expect.poll(() => app.evaluate(() => globalThis.openedExternally)).toEqual(['https://github.com/Seank23/Adagio-Electron']);
     expect(app.windows()).toHaveLength(1);
     await expect(page).toHaveURL('http://localhost:5173/');
 });
 
-test('preferences survive a restart: Light, 16 kHz, frame 8192, hop 256 and smoothing 6 reach the window and the engine', async () => {
+test('preferences survive a restart: Light, 16 kHz, frame 4096, hop 256 and smoothing 6 reach the window and the engine', async () => {
     session = await launch();
     let { app, page } = session;
     const { userData } = session;
@@ -531,7 +548,8 @@ test('preferences survive a restart: Light, 16 kHz, frame 8192, hop 256 and smoo
     await preferenceChip(page, 'Theme', 'Light').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await expect.poll(() => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe('light');
-    for (const [group, name] of [['Sample rate', '16 kHz'], ['Frame size', '8192'], ['Hop size', '256']]) {
+    // Each a change from the defaults (8 kHz, 8192, 128).
+    for (const [group, name] of [['Sample rate', '16 kHz'], ['Frame size', '4096'], ['Hop size', '256']]) {
         await preferenceChip(page, group, name).click();
         await expect(preferenceChip(page, group, name)).toHaveAttribute('aria-pressed', 'true');
     }
@@ -553,7 +571,7 @@ test('preferences survive a restart: Light, 16 kHz, frame 8192, hop 256 and smoo
     await expect(engineIndicator(page)).toHaveText('Engine connected');
 
     await button(page, 'Preferences (Ctrl+,)').click();
-    for (const [group, name] of [['Theme', 'Light'], ['Sample rate', '16 kHz'], ['Frame size', '8192'], ['Hop size', '256']])
+    for (const [group, name] of [['Theme', 'Light'], ['Sample rate', '16 kHz'], ['Frame size', '4096'], ['Hop size', '256']])
         await expect(preferenceChip(page, group, name)).toHaveAttribute('aria-pressed', 'true');
     await expect(smoothing(page)).toHaveAttribute('aria-valuenow', '6');
     // antd moves focus in, and so starts listening for Esc, once its zoom has ended.
@@ -564,7 +582,7 @@ test('preferences survive a restart: Light, 16 kHz, frame 8192, hop 256 and smoo
     // 16000 / 256 is 62.5 frames a second.
     await openFile(app, page, fixtures.chord);
     await button(page, 'Play').click();
-    await expect(page.getByText(/^Analysis (5[5-9]|6\d) frames\/s · 16 kHz · 8192 pt$/)).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(/^Analysis (5[5-9]|6\d) frames\/s · 16 kHz · 4096 pt$/)).toBeVisible({ timeout: 5000 });
     await expect(page.getByText('50 Hz – 8 kHz')).toBeVisible();
     await expect(page.getByText('6-frame smoothing')).toBeVisible();
 });
@@ -573,9 +591,9 @@ test('preferences reach an engine started by hand, as in dev, and one restarted 
     const userData = makeUserData();
     fs.writeFileSync(path.join(userData, 'preferences.json'), JSON.stringify({
         theme: 'system',
-        engine: { sampleRate: 16000, frameLength: 8192, hopSize: 256, frameSmoothing: 6 },
+        engine: { sampleRate: 16000, frameLength: 4096, hopSize: 256, frameSmoothing: 6 },
     }));
-    const analysisReadout = page => page.getByText(/^Analysis (5[5-9]|6\d) frames\/s · 16 kHz · 8192 pt$/);
+    const analysisReadout = page => page.getByText(/^Analysis (5[5-9]|6\d) frames\/s · 16 kHz · 4096 pt$/);
 
     let engine = startEngine();
     try {
@@ -586,7 +604,7 @@ test('preferences reach an engine started by hand, as in dev, and one restarted 
 
         // The store starts empty, so these are the engine's answers: defaults, then the restored values.
         await button(page, 'Preferences (Ctrl+,)').click();
-        for (const [group, name] of [['Sample rate', '16 kHz'], ['Frame size', '8192'], ['Hop size', '256']])
+        for (const [group, name] of [['Sample rate', '16 kHz'], ['Frame size', '4096'], ['Hop size', '256']])
             await expect(preferenceChip(page, group, name)).toHaveAttribute('aria-pressed', 'true');
         await expect(smoothing(page)).toHaveAttribute('aria-valuenow', '6');
         await expect.poll(() => focusInDialog(page)).toBe(true);
@@ -638,21 +656,21 @@ test('settings: a switch while playing refills the analysis, and the pipeline an
     const { userData } = session;
     await expect(engineIndicator(page)).toHaveText('Engine connected');
     // The engine writes the file half a second after it starts, with the default pipeline in force.
-    await expect.poll(() => readPipelines(userData)?.active).toBe('hps');
+    await expect.poll(() => readPipelines(userData)?.active).toBe('constantQ');
 
     await openFile(app, page, fixtures.chord);
     await button(page, 'Play').click();
     await expect(sidebarKey(page)).not.toHaveText('—');
 
     await settingsTab(page).click();
-    await expect(shownPipeline(page)).toHaveText('Harmonic Product Spectrum');
+    await expect(shownPipeline(page)).toHaveText('Constant-Q');
     await expect(page.getByText('8 stages · changes apply immediately')).toBeVisible();
     // The chosen name covers antd's input, so the click lands on what shows.
     await shownPipeline(page).click();
-    await page.getByText('Partial Tracking', { exact: true }).click();
+    await page.getByText('Harmonic Product Spectrum', { exact: true }).click();
     await expect(page.getByText('9 stages · changes apply immediately')).toBeVisible();
-    await expect(shownPipeline(page)).toHaveText('Partial Tracking');
-    await expect(stageHeader(page, 'Note Selector')).toBeVisible();
+    await expect(shownPipeline(page)).toHaveText('Harmonic Product Spectrum');
+    await expect(stageHeader(page, 'HPS Downsampler')).toBeVisible();
     // Still playing, and the new pipeline names the key again.
     await expect(button(page, 'Pause')).toBeVisible();
     await page.getByRole('tab', { name: 'Analysis' }).click();
@@ -665,7 +683,7 @@ test('settings: a switch while playing refills the analysis, and the pipeline an
     await keyWindow(page).press('Enter');
     await expect(keyWindow(page)).toHaveValue('30.0');
     await expect(page.getByRole('button', { name: 'Reset Rolling Window' })).toBeVisible();
-    await expect.poll(() => storedValue(readPipelines(userData), 'partialTracking', 'KeyDetector', 'ROLLING_WINDOW')).toBe(30);
+    await expect.poll(() => storedValue(readPipelines(userData), 'hps', 'KeyDetector', 'ROLLING_WINDOW')).toBe(30);
     await close(app);
 
     // The sidebar shows only with a track open: the drop card stands in for it.
@@ -674,15 +692,15 @@ test('settings: a switch while playing refills the analysis, and the pipeline an
     await expect(engineIndicator(page)).toHaveText('Engine connected');
     await openFile(app, page, fixtures.short);
     await settingsTab(page).click();
-    await expect(shownPipeline(page)).toHaveText('Partial Tracking');
+    await expect(shownPipeline(page)).toHaveText('Harmonic Product Spectrum');
     await stageHeader(page, 'Key Detector').click();
     await expect(keyWindow(page)).toHaveValue('30.0');
 
     await page.getByRole('button', { name: 'Reset all' }).click();
-    await expect(keyWindow(page)).toHaveValue('20.0');
+    await expect(keyWindow(page)).toHaveValue('50.0');
     await expect(page.getByRole('button', { name: 'Reset all' })).toBeDisabled();
     // pipelines.json keeps only changes, so the stage's entry is left empty rather than holding the default.
-    await expect.poll(() => storedSettings(readPipelines(userData), 'partialTracking', 'KeyDetector')).toEqual({});
+    await expect.poll(() => storedSettings(readPipelines(userData), 'hps', 'KeyDetector')).toEqual({});
     await close(app);
 
     // The sidebar shows only with a track open: the drop card stands in for it.
@@ -691,7 +709,7 @@ test('settings: a switch while playing refills the analysis, and the pipeline an
     await expect(engineIndicator(page)).toHaveText('Engine connected');
     await openFile(app, page, fixtures.short);
     await settingsTab(page).click();
-    await expect(shownPipeline(page)).toHaveText('Partial Tracking');
+    await expect(shownPipeline(page)).toHaveText('Harmonic Product Spectrum');
     await stageHeader(page, 'Key Detector').click();
-    await expect(keyWindow(page)).toHaveValue('20.0');
+    await expect(keyWindow(page)).toHaveValue('50.0');
 });

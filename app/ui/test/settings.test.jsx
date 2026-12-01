@@ -25,7 +25,7 @@ const stage = (name, settings) => ({ name, type: 'processor', settings });
 
 const PIPELINES = [
     { id: 'hps', name: 'Harmonic Product Spectrum', description: 'The original pipeline: multiplies downsampled spectra so fundamentals stand out, then picks peaks.' },
-    { id: 'partialTracking', name: 'Partial Tracking', description: 'Finds partials, groups them into harmonic series and picks notes by salience.' },
+    { id: 'constantQ', name: 'Constant-Q', description: 'A constant-Q transform: bins equally spaced in pitch, with shorter windows for higher notes, then picks peaks.' },
 ];
 
 const SHARED_HEAD = [
@@ -69,14 +69,13 @@ const HPS = {
     ],
 };
 
-const PARTIAL_TRACKING = {
+const CONSTANT_Q = {
     ...HPS,
-    activePipeline: 'partialTracking',
+    activePipeline: 'constantQ',
     stages: [
-        ...SHARED_HEAD,
-        stage('PartialExtractor', [number('GATE_DB', 'Gate Level', 'float', 0, 40, 4, { unit: 'dB' })]),
-        stage('HarmonicGrouper', [number('MATCH_CENTS', 'Match Tolerance', 'int', 5, 50, 25, { unit: '¢' })]),
-        stage('NoteSelector', [number('STOP_DB', 'Stop Level', 'float', 10, 80, 30, { unit: 'dB' })]),
+        stage('CQTProcessor', [number('MIN_FREQ', 'Minimum Frequency', 'float', 20, 500, 55, { unit: 'Hz' })]),
+        stage('CQTHarmonicSuppressor', [number('MATCH_CENTS', 'Match Tolerance', 'int', 5, 50, 30, { unit: '¢' })]),
+        stage('PeakExtractor', [number('MIN_SNR_DB', 'Min SNR Above Local Floor', 'float', 0, 30, f32(7), { unit: 'dB' })]),
         ...SHARED_TAIL,
     ],
 };
@@ -185,11 +184,11 @@ describe('utils/settings: the rules the controls follow', () => {
 
     it('names every stage the engine has from its settings key', () => {
         expect([
-            'FFTProcessor', 'SpectrumFilterProcessor', 'HPSDownsamplerProcessor', 'PeakExtractor', 'PartialExtractor',
-            'HarmonicGrouper', 'NoteSelector', 'PresenceFilter', 'NoteDetector', 'KeyDetector', 'ChordPredictor',
+            'FFTProcessor', 'SpectrumFilterProcessor', 'HPSDownsamplerProcessor', 'CQTProcessor', 'CQTHarmonicSuppressor',
+            'PeakExtractor', 'PresenceFilter', 'NoteDetector', 'KeyDetector', 'KeyGate', 'ChordPredictor',
         ].map(formatStageName)).toEqual([
-            'FFT', 'Spectrum Filter', 'HPS Downsampler', 'Peak Extractor', 'Partial Extractor',
-            'Harmonic Grouper', 'Note Selector', 'Presence Filter', 'Note Detector', 'Key Detector', 'Chord Predictor',
+            'FFT', 'Spectrum Filter', 'HPS Downsampler', 'CQT', 'CQT Harmonic Suppressor',
+            'Peak Extractor', 'Presence Filter', 'Note Detector', 'Key Detector', 'Key Gate', 'Chord Predictor',
         ]);
     });
 });
@@ -200,7 +199,7 @@ describe('pipelineSlice: the pipelines are the engine\'s', () => {
         expect([selectActivePipeline(store.getState()), selectPipelines(store.getState())]).toEqual([null, []]);
         store.dispatch(setSchema(HPS));
         expect(selectActivePipeline(store.getState())).toBe('hps');
-        expect(selectPipelines(store.getState()).map(pipeline => pipeline.id)).toEqual(['hps', 'partialTracking']);
+        expect(selectPipelines(store.getState()).map(pipeline => pipeline.id)).toEqual(['hps', 'constantQ']);
         expect(selectStages(store.getState())).toHaveLength(8);
         store.dispatch(setSchema({ stages: [] }));
         expect([selectActivePipeline(store.getState()), selectPipelines(store.getState())]).toEqual([null, []]);
@@ -244,7 +243,7 @@ describe('the Settings tab', () => {
     });
 
     it('opens a stage from its header, and keeps it open across a tab switch and a pipeline switch', async () => {
-        const { store } = setup({ ui: <Sidebar />, handlers: { switchPipeline: () => ({ ok: true, value: PARTIAL_TRACKING }) } });
+        const { store } = setup({ ui: <Sidebar />, handlers: { switchPipeline: () => ({ ok: true, value: CONSTANT_Q }) } });
         act(() => store.dispatch(setSidebarTab('settings')));
         open('Key Detector');
         expect(header('Key Detector').getAttribute('aria-expanded')).toBe('true');
@@ -256,7 +255,7 @@ describe('the Settings tab', () => {
         expect(region('Key Detector')).toBeTruthy();
 
         fireEvent.mouseDown(pipelineSelect());
-        fireEvent.click(await screen.findByText('Partial Tracking', { selector: 'span' }));
+        fireEvent.click(await screen.findByText('Constant-Q', { selector: 'span' }));
         await flush();
         expect(header('Key Detector').getAttribute('aria-expanded')).toBe('true');
         open('Key Detector');
@@ -399,27 +398,27 @@ describe('the Settings tab', () => {
         fireEvent.mouseDown(pipelineSelect());
         // The menu has each pipeline's description; the one in force carries the check.
         expect(await screen.findByText(PIPELINES[1].description)).toBeTruthy();
-        fireEvent.click(screen.getByText('Partial Tracking', { selector: 'span' }));
+        fireEvent.click(screen.getByText('Constant-Q', { selector: 'span' }));
         await flush();
-        expect(engine.sent('switchPipeline').map(call => call.args)).toEqual(['partialTracking']);
+        expect(engine.sent('switchPipeline').map(call => call.args)).toEqual(['constantQ']);
         expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(8);
         expect(pipelineSelect().disabled).toBe(true);
         expect(selectActivePipeline(store.getState())).toBe('hps');
 
-        await act(async () => answer.resolve({ ok: true, value: PARTIAL_TRACKING }));
+        await act(async () => answer.resolve({ ok: true, value: CONSTANT_Q }));
         await flush();
-        expect(screen.getAllByRole('button', { expanded: false }).map(button => button.textContent).slice(2, 5))
-            .toEqual(['03Partial Extractor', '04Harmonic Grouper', '05Note Selector']);
-        expect(screen.getByText('9 stages · changes apply immediately')).toBeTruthy();
+        expect(screen.getAllByRole('button', { expanded: false }).map(button => button.textContent).slice(0, 3))
+            .toEqual(['01CQT', '02CQT Harmonic Suppressor', '03Peak Extractor']);
+        expect(screen.getByText('7 stages · changes apply immediately')).toBeTruthy();
         expect(pipelineSelect().disabled).toBe(false);
-        expect(selectActivePipeline(store.getState())).toBe('partialTracking');
+        expect(selectActivePipeline(store.getState())).toBe('constantQ');
         expect(engine.sent('analyseFrame')).toHaveLength(1);
     });
 
     it('stays on the engine\'s pipeline when a switch is refused, and says why', async () => {
         const { store } = setup({ handlers: { switchPipeline: () => ({ ok: false, error: "There is no pipeline 'gone'." }) } });
         fireEvent.mouseDown(pipelineSelect());
-        fireEvent.click(await screen.findByText('Partial Tracking', { selector: 'span' }));
+        fireEvent.click(await screen.findByText('Constant-Q', { selector: 'span' }));
         await flush();
         expect(selectActivePipeline(store.getState())).toBe('hps');
         expect(shownPipeline()).toBe('Harmonic Product Spectrum');

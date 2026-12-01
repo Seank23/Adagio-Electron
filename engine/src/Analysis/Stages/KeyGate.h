@@ -12,7 +12,7 @@ namespace Adagio
 	struct KeyGateSettings
 	{
 		float OUT_OF_KEY_HOLD = 0.3f;
-		int ADJACENT_KEYS = 0;
+		int ADJACENT_KEYS = 1;
 
 		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(KeyGateSettings, OUT_OF_KEY_HOLD, ADJACENT_KEYS)
 	};

@@ -48,11 +48,6 @@ namespace Adagio
 	class AnalysisUtils
 	{
 	public:
-		static float MaxOverRange(const kfr::univector<float>& data, size_t startBin, size_t endBin)
-		{
-			return *std::max_element(data.begin() + startBin, data.begin() + endBin + 1);
-		}
-
 		static float Median(const kfr::univector<float>& spectrum, size_t startBin, size_t endBin)
 		{
 			std::vector<float> band(spectrum.begin() + startBin, spectrum.begin() + endBin + 1);
