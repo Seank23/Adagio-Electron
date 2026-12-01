@@ -396,7 +396,7 @@ TEST_CASE("A version 1 file keeps only the values that differ from the stage's o
 			{ "id": "hps", "builtIn": true, "stages": [
 				{ "stage": "FFTProcessor", "settings": { "WINDOW": "Hamming" } },
 				{ "stage": "KeyDetector", "settings": { "ROLLING_WINDOW": 6.0, "ALGORITHM": "Krumhansl" } },
-				{ "stage": "ChordPredictor", "settings": { "ROLLING_WINDOW": 0.5, "SCORE_THRESHOLD": 0.10000000149011612 } }
+				{ "stage": "ChordPredictor", "settings": { "ROLLING_WINDOW": 0.5, "NOTE_COST": 0.09000000357627869 } }
 			] },
 			{ "id": "mine", "name": "Mine", "stages": [
 				{ "stage": "PeakExtractor", "settings": { "MAX_PEAKS": 16, "MIN_PROMINENCE": 3.5 } }

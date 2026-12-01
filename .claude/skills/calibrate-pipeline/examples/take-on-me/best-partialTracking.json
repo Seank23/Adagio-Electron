@@ -1,0 +1,33 @@
+{
+ "name": "partialTracking final",
+ "comment": "partialTracking calibrated on both tracks with the Key Gate, 2026-11-30 (references/case-hps-partialtracking.md). Mean 0.822 over How Deep Is Your Love (0.830) and Take On Me (0.814), stepped, at ~12 notes a frame. Everything else is at the stage defaults (Key Gate 0 adjacent keys / 0.3 s, ChordPredictor's own values). A4 is per track. partialTracking's built-in defaults since 2026-11-30.",
+ "pipeline": "partialTracking",
+ "engine": {
+  "sampleRate": 8000,
+  "frameLength": 8192,
+  "hopSize": 64
+ },
+ "a4": 437,
+ "settings": {
+  "FFTProcessor": {
+   "WINDOW": "BlackmannHarris"
+  },
+  "PartialExtractor": {
+   "GATE_DB": 3
+  },
+  "NoteSelector": {
+   "MAX_NOTES": 16,
+   "STOP_DB": 40
+  },
+  "PresenceFilter": {
+   "OCTAVE_HOLD": 1.0
+  },
+  "NoteDetector": {
+   "ERROR_THRESHOLD": 50
+  },
+  "KeyDetector": {
+   "ALGORITHM": "Scale Match",
+   "ROLLING_WINDOW": 50
+  }
+ }
+}

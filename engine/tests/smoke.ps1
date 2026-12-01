@@ -522,7 +522,7 @@ try {
         if ($schema.activePipeline -ne 'hps') { throw "expected hps in force, got '$($schema.activePipeline)'" }
         $ids = @($schema.pipelines | ForEach-Object { $_.id }) -join ','
         if ($ids -ne 'hps,partialTracking,constantQ') { throw "expected hps,partialTracking,constantQ, got $ids" }
-        if ($schema.stages.Count -ne 8) { throw "expected 8 stages, got $($schema.stages.Count)" }
+        if ($schema.stages.Count -ne 9) { throw "expected 9 stages, got $($schema.stages.Count)" }
     }
 
     Test-Case 'pipelines.json holds the changed values, and never the A4 reference' {
@@ -541,11 +541,11 @@ try {
         $reply = Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments 'partialTracking'
         if (-not $reply.ok) { throw "switch refused: $($reply.error)" }
         if ($reply.value.activePipeline -ne 'partialTracking') { throw "the reply names $($reply.value.activePipeline)" }
-        if ($reply.value.stages.Count -ne 9) { throw "expected 9 stages, got $($reply.value.stages.Count)" }
+        if ($reply.value.stages.Count -ne 10) { throw "expected 10 stages, got $($reply.value.stages.Count)" }
         if (-not ($script:Events | Where-Object { $_.type -eq 'analysisReset' })) { throw 'no analysisReset event before the reply' }
         if ((Get-SchemaSetting $reply.value 'NoteDetector' 'A440_TUNING').value -ne 442) { throw 'the A4 reference did not come across' }
         $schema = (Invoke-EngineCommand -Cmd 'getAnalysisSchema').value
-        if ($schema.activePipeline -ne 'partialTracking' -or $schema.stages.Count -ne 9) { throw 'getAnalysisSchema disagrees with the switch' }
+        if ($schema.activePipeline -ne 'partialTracking' -or $schema.stages.Count -ne 10) { throw 'getAnalysisSchema disagrees with the switch' }
     }
 
     Test-Case 'a switch to a pipeline the engine does not have is refused by name' {

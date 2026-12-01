@@ -9,6 +9,8 @@ The first calibration (constantQ on 60 s of *How Deep Is Your Love*, 2026-11-23)
 on this skill's metric in 100 engine runs, and became constantQ's built-in defaults. This skill is that session's method
 and harness, generalised. `references/case-hdiyl-constantq.md` has what it found, and `references/case-takeonme-constantq.md`
 which of those values carried over to a second track; read both before planning a new run.
+`references/case-hps-partialtracking.md` calibrates the other two built-ins on both tracks at once, ranked by their mean
+(2026-11-30), with the helpers for that (`scripts/multitrack/`).
 
 `$SKILL` below is this skill's directory, and `$W` is the workspace for one track.
 
@@ -109,15 +111,22 @@ The order that worked, and why:
    jointly, moved the score 0.53 → 0.80. Everything downstream works on what this stage passes. For `hps` it is the same
    stage after the HPS downsampler; for `partialTracking`, PartialExtractor's gate and NoteSelector's note count and dB
    range.
-3. **Label stages** (KeyDetector algorithm and window, ChordPredictor threshold and window). They are cheap to settle
-   and independent of the notes; only the chord and key columns move.
+3. **Label stages** (KeyDetector algorithm and window, ChordPredictor's cost and bass bonus). Only the chord and key
+   columns move, but their best values depend on how many notes come through: settle peak picking first. On hps at its
+   defaults' 1.7 notes a frame, a 50 s Scale Match key took HDIYL's key column from 0.62 to 0.08; at 14 notes it was
+   worth +0.03. Tune the chord stage offline (step 7) on the final runs.
 4. **Note acceptance**: NoteDetector `ERROR_THRESHOLD` (vibrato), PeakExtractor `MAX_FREQ` (just above the song's highest
    melody note), `MIN_SEMITONE_DISTANCE`, `MIN_SNR_DB`, `MAX_PEAKS`.
 5. **Smoothing over time**: PresenceFilter window and octave hold.
-6. **Back to the chord threshold.** It is a share of the pitch-class histogram, so its best value falls as more notes are
-   reported (0.1 → 0.06 on the first track).
-7. **The spectrum stage last** (CQT window, bins per octave, filter scale). On the first track nothing beat its
-   defaults.
+6. **Back to the chord stage**, offline on the best runs (step 7). Its note cost is a share of the pitch-class histogram,
+   so its best value moves with the note count.
+7. **The spectrum stage last** (CQT window, bins per octave, filter scale; FFT window, HPS harmonics). On the first track
+   nothing beat constantQ's. On partialTracking the Blackman-Harris window then let PartialExtractor's gate drop a dB,
+   which with the Hamming window had cost 0.008: revisit the gate after the window.
+
+**More than one track**: run every config on each track (each at its own A4) and rank by the mean. `scripts/multitrack/`
+has the helpers (`campaign.json` names the tracks; `pair.py`, `both.py`, `mk.py`, and `chordgrid.py` for the chord stage).
+A setting the tracks split on (hps's `HARMONICS` 3: TOM +0.030, HDIYL −0.008) goes by the mean, and says so in the report.
 
 A stage that shapes the spectrum before peak picking (constantQ's `CQTHarmonicSuppressor`) shows nothing while peak
 picking has no gate: a peak it only lowers is still a local maximum, and the slots it frees fill with clutter. Sweep it
@@ -131,7 +140,15 @@ and `SCORE_THRESHOLD` cost most, as they drop the vocal's low-scoring peaks firs
 **After adding a stage that drops notes later in the pipeline** (constantQ's `KeyGate`), sweep it first, then loosen
 peak picking again: it frees note budget. On both tracks the gate was worth +0.014, and `MIN_PROMINENCE` 0.9, which
 scored the same as 1.0 without it, then added 0.002. A stage that trusts a label (the key) also needs a run where the
-label is wrong: A4 ±1 Hz flips Take On Me's intro key, which is a cheap way to get one.
+label is wrong: A4 ±1 Hz flips Take On Me's intro key, which is a cheap way to get one. Measure such a stage again at
+the final settings: on hps's defaults, which pass under two notes a frame, the gate was worth nothing; at the final
+settings, +0.007.
+
+**`MAX_PEAKS` is hps's note budget.** Its other gates either starve it or barely cut: at 12 notes a frame it lost 0.017,
+where constantQ lost 0.008 for the same cut.
+
+**A stage default is shared by every pipeline.** Before moving one, replay or rerun it on the other pipelines' runs:
+hps's best chord values (bass bonus 2.5, bass line 127 Hz) cost constantQ 0.003-0.007, so they belong in hps's overlay.
 
 ### 7. When it plateaus, diagnose before sweeping more
 A plateau is the best of the last ~15 runs within ~0.002 of the overall best (`summary.py` prints both). Then:
@@ -144,10 +161,13 @@ A plateau is the best of the last ~15 runs within ~0.002 of the overall best (`s
 - When precision is stuck while melody and harmony trade against it, the limit is in the pipeline, not its settings.
   Use the remaining iterations to confirm robustness (A4 ±1 Hz, engine frame and hop, neighbouring values) rather than
   micro-steps, and write the pipeline fixes into the report.
-- A change to the chord stage, its input or its logic, needs no engine run to measure: `chordsim.py` replays
-  ChordPredictor on a run's saved notes, either algorithm (Rotations matched the engine's top chord on 99.5-100% of
-  frames), and takes a weight per note. constantQ's Templates came from a replay like this (+0.008 on both tracks). Write the variant against it, score it with `metric.py`'s `score_frames`, and port it to C++ only once it
-  wins on every track. On the two constantQ tracks the chord column cost 0.044-0.053 of the total, as much as melody.
+- A change to the chord stage, its settings, its input or its logic, needs no engine run to measure: `chordsim.py`
+  replays ChordPredictor on a run's saved notes (it matched the engine's top chord on 100% of frames on all three
+  pipelines; `--set KEY=VALUE` replays other settings) and takes a weight per note. The template algorithm came from a
+  replay like this (+0.008 on both constantQ tracks). Write the variant against it, score it with `metric.py`'s
+  `score_frames`, and port it to C++ only once it wins on every track. On the two constantQ tracks the chord column cost
+  0.044-0.053 of the total, as much as melody. To grid its settings, `multitrack/chordgrid.py` replays it vectorised and
+  rescores only the chord column: 1,000+ settings on two tracks in ~3 minutes.
 
 ### 8. Stop and verify
 Stop at the target, at the cap, or on a plateau once the robustness checks are done. Then run
@@ -174,6 +194,15 @@ Give the full paths of the log, the frames and the final config.
   and a `"persistent": false` key (A4) is refused, which would fail ctest's `BuiltInStageNames` check (`warnings.empty()`).
   Add a one-line comment saying what the values were calibrated against.
 - Rebuild Release. Run `ctest --test-dir engine/build -C Release` and `pwsh engine/tests/smoke.ps1`.
+- Some unit tests run a built-in pipeline on synthetic tones (`AnalysisRegressionTests`'s `BuiltInPipeline`), so its
+  defaults are pinned there too. Before changing a test, find which value breaks it: revert one at a time in a
+  temporary test case (`pipeline->SetSetting`).
+  - A test that compares against stages built by hand needs the pipeline's values. Read them from its schema, and hold
+    the schema in a local first, because a range-for over `GetSchemaJson().at(...)` dangles.
+  - Give a case the calibrated values break its own `doctest::should_fail()` test that says why, as the A10 tests do,
+    so the rest of the original test keeps guarding.
+  - On hps and partialTracking: Blackman-Harris gave a C2 its 6th partial as a note at a frame of 2048, and a
+    pipeline-switch test pinned `ERROR_THRESHOLD`.
 - Verify: rerun `iterate.py` with a config holding only `"a4"`. A fresh pipeline must reproduce the best run's score
   exactly.
 - Update CLAUDE.md's pipeline paragraph and CHANGELOG `[Unreleased]`. Say that `app/engine-bin` is stale until
@@ -186,7 +215,9 @@ Give the full paths of the log, the frames and the final config.
   `adagio.py` turns a close frame into a `ConnectionError`; it is not an engine bug.
 - **stepFrame batch size**: 64 per round trip. 128 dropped connections with dense output; 16 was mostly waiting.
   `iterate.py` retries a dropped run three times on a fresh engine. At ~15 notes a frame the timeouts came every other
-  run. 32 a round trip stopped them but doubled the run time (~205 s), so keep 64 and let the retries run.
+  run. 32 a round trip stopped them but doubled the run time (~205 s), so keep 64 and let the retries run. The last
+  retry now uses 32, and a config that fails all three is skipped with a message instead of stopping the batch. Dense
+  partialTracking runs still failed three times now and then: rerun a skipped config on its own, between batches.
 - **`restorePipelineDefaults` resets A4 too**, so `apply()` sets A4 last, and every config that wants it must carry it.
 - **Label-stage sweeps don't change the note columns.** If they do, something else changed.
 - **The total can be gamed by reporting more notes.** Watch n/f and F1 (`references/metric.md`). Say in the report what
@@ -217,5 +248,9 @@ Give the full paths of the log, the frames and the final config.
 | `diagnose.py FRAMES` | where the score is lost; what the false notes are |
 | `rescore.py` | rescore every saved run after fixing truth/grid/metric |
 | `chordsim.py FRAMES` | ChordPredictor replayed on a run's notes, for offline chord-stage changes |
+| `multitrack/pair.py PIPE BATCH` | run a batch on every track of a campaign, each at its own A4 |
+| `multitrack/both.py PIPE` | rank a campaign's configs by their mean over the tracks |
+| `multitrack/mk.py PIPE BASE --vary ...` | campaign batches varying a base, as `sweep.py` |
+| `multitrack/chordgrid.py PIPE RUN RUN` | ChordPredictor's settings gridded on one run per track (vectorised replay) |
 | `realtime.py CONFIG` | score real-time playback |
 | `adagio.py`, `truth.py`, `workspace.py` | engine driver, truth loader, workspace config |

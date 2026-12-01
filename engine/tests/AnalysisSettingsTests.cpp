@@ -240,13 +240,13 @@ TEST_CASE("the built-in pipelines' stages keep their settings keys, in pipeline 
 {
 	const std::vector<std::string> hps = {
 		"FFTProcessor", "SpectrumFilterProcessor", "HPSDownsamplerProcessor", "PeakExtractor",
-		"PresenceFilter", "NoteDetector", "KeyDetector", "ChordPredictor"
+		"PresenceFilter", "NoteDetector", "KeyDetector", "KeyGate", "ChordPredictor"
 	};
 	CHECK(BuiltInStageNames("hps") == hps);
 
 	const std::vector<std::string> partialTracking = {
 		"FFTProcessor", "SpectrumFilterProcessor", "PartialExtractor", "HarmonicGrouper",
-		"NoteSelector", "PresenceFilter", "NoteDetector", "KeyDetector", "ChordPredictor"
+		"NoteSelector", "PresenceFilter", "NoteDetector", "KeyDetector", "KeyGate", "ChordPredictor"
 	};
 	CHECK(BuiltInStageNames("partialTracking") == partialTracking);
 
@@ -323,10 +323,10 @@ TEST_CASE("a pipeline switch carries the A4 reference over")
 	service.SwitchPipeline(Adagio::AnalysisService::BuildPipeline(*store.Find("hps"), warnings));
 
 	const nlohmann::json schema = service.GetSchemaJson();
-	CHECK(schema.at("stages").size() == 8);
+	CHECK(schema.at("stages").size() == 9);
 	CHECK(FindSetting(schema, "NoteDetector", "A440_TUNING").at("value") == doctest::Approx(442.0));
-	// Only the per-track value: the rest are the new pipeline's own.
-	CHECK(FindSetting(schema, "NoteDetector", "ERROR_THRESHOLD").at("value") == doctest::Approx(25.0));
+	// Only the per-track value: the rest are the new pipeline's own (hps's 50, not the stage's 25).
+	CHECK(FindSetting(schema, "NoteDetector", "ERROR_THRESHOLD").at("value") == doctest::Approx(50.0));
 }
 
 TEST_CASE("a pipeline default is what the schema reports and what the first frame runs with")

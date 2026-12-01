@@ -1,17 +1,16 @@
-// ChordPredictor's Templates algorithm: each quality GetChordQuality names, on each root, scores its classes' share of
-// the window's histogram less NOTE_COST apiece, plus BASS_PRIOR x NOTE_COST for a root that is the window's strongest
-// class below BASS_BELOW and CHORD_HOLD x NOTE_COST for the chord named last frame. The frames here are 0.1 s apart.
+// ChordPredictor chooses by template: each quality in its table, on each root, scores its classes' share of the window's
+// histogram less NOTE_COST apiece, plus BASS_BONUS x NOTE_COST for a root that is the window's strongest class below
+// BASS_BELOW and CHORD_HOLD x NOTE_COST for the chord named last frame. The frames here are 0.1 s apart.
 #include "../src/Analysis/AnalysisPipeline.h"
 #include "../src/Analysis/AudioFrame.h"
-#include "../src/Analysis/PipelineStore.h"
 #include "../src/Analysis/Stages/ChordPredictor.h"
 
 #include <doctest/doctest.h>
 
 #include <cmath>
-#include <filesystem>
 #include <numeric>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -32,11 +31,10 @@ namespace
 		return { "", midi, { hz, score, score }, 0.0f, 0.0 };
 	}
 
-	nlohmann::json TemplateSettings(float bassPrior = 1.0f, float chordHold = 0.25f)
+	nlohmann::json TemplateSettings(float bassBonus = 1.0f, float chordHold = 0.25f)
 	{
 		nlohmann::json settings = nlohmann::json::object();
-		settings["ALGORITHM"] = "Templates";
-		settings["BASS_PRIOR"] = bassPrior;
+		settings["BASS_BONUS"] = bassBonus;
 		settings["CHORD_HOLD"] = chordHold;
 		return settings;
 	}
@@ -74,34 +72,46 @@ namespace
 	}
 }
 
-TEST_CASE("Rotations is the stage's algorithm, and constantQ chooses by template")
-{
-	CHECK(Adagio::ChordPredictorSettings{}.ALGORITHM == "Rotations");
-
-	Adagio::PipelineStore store(std::filesystem::path{});
-	store.Load();
-	for (const char* id : { "hps", "partialTracking", "constantQ" })
-	{
-		CAPTURE(id);
-		const Adagio::PipelineDefinition* definition = store.Find(id);
-		REQUIRE(definition != nullptr);
-		for (const Adagio::StageEntry& stage : definition->Stages)
-		{
-			if (stage.StageID == Adagio::ChordPredictor::Name)
-				CHECK(stage.Defaults.value("ALGORITHM", std::string("Rotations")) == (std::string(id) == "constantQ" ? "Templates" : "Rotations"));
-		}
-	}
-}
-
-TEST_CASE("a class too weak to pay its cost is left out, where Rotations makes it an extension")
+TEST_CASE("a class too weak to pay its cost is left out of the chord")
 {
 	const std::vector<Adagio::Note> notes = { MakeNote(C4), MakeNote(E4), MakeNote(G4), MakeNote(DFLAT5, 0.4f) };
 
-	ChordRun rotations(nlohmann::json::object());
-	CHECK(TopChord(rotations.Step(notes)) == "C (b9)");
-
 	ChordRun templates(TemplateSettings());
 	CHECK(TopChord(templates.Step(notes)) == "C");
+}
+
+TEST_CASE("each shape in the table is named when its notes sound over its root")
+{
+	// The root sounds in the bass (C3, under BASS_BELOW), the rest an octave up, all at the same strength. Several of
+	// these share their classes with another root's chord (C6 and Am7, Csus2 and Gsus4), which the bass decides.
+	const std::vector<std::pair<std::vector<int>, std::string>> shapes = {
+		{ { 7 }, "C5" },
+		{ { 4, 7 }, "C" },
+		{ { 3, 7 }, "Cm" },
+		{ { 3, 6 }, "Cdim" },
+		{ { 4, 8 }, "Caug" },
+		{ { 4, 7, 10 }, "C7" },
+		{ { 4, 7, 11 }, "Cmaj7" },
+		{ { 3, 7, 10 }, "Cm7" },
+		{ { 3, 6, 10 }, "Cm7b5" },
+		{ { 2, 7 }, "Csus2" },
+		{ { 5, 7 }, "Csus4" },
+		{ { 2, 7, 10 }, "C7sus2" },
+		{ { 5, 7, 10 }, "C7sus4" },
+		{ { 2, 5, 7, 10 }, "C9sus4" },
+		{ { 4, 7, 9 }, "C6" },
+		{ { 4, 7, 10, 2 }, "C9" },
+	};
+
+	for (const auto& [intervals, name] : shapes)
+	{
+		CAPTURE(name);
+		std::vector<Adagio::Note> notes = { MakeNote(C3) };
+		for (int interval : intervals)
+			notes.push_back(MakeNote(C4 + interval));
+		ChordRun run(TemplateSettings());
+		CHECK(TopChord(run.Step(notes)) == name);
+	}
 }
 
 TEST_CASE("the bass note decides between two readings of the same classes")

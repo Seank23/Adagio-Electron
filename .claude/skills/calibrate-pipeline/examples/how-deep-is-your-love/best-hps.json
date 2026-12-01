@@ -1,0 +1,32 @@
+{
+ "name": "hps final",
+ "comment": "hps calibrated on both tracks with the Key Gate, 2026-11-30 (references/case-hps-partialtracking.md). Mean 0.876 over How Deep Is Your Love (0.875) and Take On Me (0.877), stepped, at ~16 notes a frame (the 16-peak cap). Everything else is at the stage defaults (Key Gate 0 adjacent keys / 0.3 s). A4 is per track. hps's built-in defaults since 2026-11-30.",
+ "pipeline": "hps",
+ "engine": {
+  "sampleRate": 8000,
+  "frameLength": 8192,
+  "hopSize": 64
+ },
+ "a4": 441,
+ "settings": {
+  "PeakExtractor": {
+   "SCORE_THRESHOLD": 0,
+   "MIN_PROMINENCE": 0.75,
+   "MIN_SNR_DB": 3
+  },
+  "HPSDownsamplerProcessor": {
+   "HARMONICS": 3
+  },
+  "NoteDetector": {
+   "ERROR_THRESHOLD": 50
+  },
+  "KeyDetector": {
+   "ALGORITHM": "Scale Match",
+   "ROLLING_WINDOW": 50
+  },
+  "ChordPredictor": {
+   "BASS_BONUS": 2.5,
+   "BASS_BELOW": 127
+  }
+ }
+}

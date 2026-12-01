@@ -94,13 +94,15 @@ def main():
                 try:
                     params, pipeline = runner.prepare(run)
                     t0 = time.time()
-                    frames = runner.engine.step_all()
+                    # The last attempt steps 32 frames a round trip: twice as slow, but dense output no longer drops.
+                    frames = runner.engine.step_all(batch=64 if attempt < 2 else 32)
                     break
                 except Exception as ex:   # a dropped socket: restart the engine and run the same config again
                     print('  run failed, retrying:', repr(ex), flush=True)
                     runner.stop()
-            if frames is None:
-                raise RuntimeError(f'three failed attempts at {run.get("name")}')
+            if frames is None:   # skip it rather than stop the batch: run it again later on its own
+                print(f'  three failed attempts at {run.get("name")}: skipped', flush=True)
+                continue
             elapsed = time.time() - t0
             n = next_index(cfg['runs'])
             if not a.no_frames:

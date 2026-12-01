@@ -454,15 +454,15 @@ namespace Adagio
 				.Name = "Harmonic Product Spectrum",
 				.Description = "The original pipeline: multiplies downsampled spectra so fundamentals stand out, then picks peaks.",
 				.BuiltIn = true,
-				.Stages = {
 					BuiltInStage<FFTProcessor>(),
 					BuiltInStage<SpectrumFilterProcessor>(),
 					BuiltInStage<HPSDownsamplerProcessor>(),
-					BuiltInStage<PeakExtractor>(),
+					BuiltInStage<PeakExtractor>({ .MIN_PROMINENCE = 0.75f, .MIN_SNR_DB = 3.0f, .SCORE_THRESHOLD = 0.0f }),
 					BuiltInStage<PresenceFilter>(),
-					BuiltInStage<NoteDetector>(),
-					BuiltInStage<KeyDetector>(),
-					BuiltInStage<ChordPredictor>()
+					BuiltInStage<NoteDetector>({ .ERROR_THRESHOLD = 50.0f }),
+					BuiltInStage<KeyDetector>({ .ROLLING_WINDOW = 50.0f, .ALGORITHM = "Scale Match" }),
+					BuiltInStage<KeyGate>(),
+					BuiltInStage<ChordPredictor>({ .BASS_BONUS = 2.5f, .BASS_BELOW = 127.0f })
 				}
 			},
 			PipelineDefinition{
@@ -471,14 +471,15 @@ namespace Adagio
 				.Description = "Finds partials, groups them into harmonic series and picks notes by salience.",
 				.BuiltIn = true,
 				.Stages = {
-					BuiltInStage<FFTProcessor>(),
+					BuiltInStage<FFTProcessor>({ .WINDOW = "BlackmannHarris" }),
 					BuiltInStage<SpectrumFilterProcessor>(),
-					BuiltInStage<PartialExtractor>(),
+					BuiltInStage<PartialExtractor>({ .GATE_DB = 3.0f }),
 					BuiltInStage<HarmonicGrouper>(),
-					BuiltInStage<NoteSelector>(),
-					BuiltInStage<PresenceFilter>(),
-					BuiltInStage<NoteDetector>(),
-					BuiltInStage<KeyDetector>(),
+					BuiltInStage<NoteSelector>({ .STOP_DB = 40.0f, .MAX_NOTES = 16 }),
+					BuiltInStage<PresenceFilter>({ .OCTAVE_HOLD = 1.0f }),
+					BuiltInStage<NoteDetector>({ .ERROR_THRESHOLD = 50.0f }),
+					BuiltInStage<KeyDetector>({ .ROLLING_WINDOW = 50.0f, .ALGORITHM = "Scale Match" }),
+					BuiltInStage<KeyGate>(),
 					BuiltInStage<ChordPredictor>()
 				}
 			},
