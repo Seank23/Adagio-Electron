@@ -2,7 +2,7 @@
 
 All notable changes to Adagio are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Adagio uses [Semantic Versioning](https://semver.org/).
 
-## [0.3.0] - 2026-12-02
+## 0.3.0 - 2026-12-02
 
 ### Added
 
