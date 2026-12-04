@@ -60,6 +60,8 @@ namespace
 			return context.PredictedChords;
 		}
 
+		const Adagio::PersistentData& Persistent() const { return m_Persistent; }
+
 	private:
 		Adagio::ChordPredictor m_Predictor;
 		Adagio::AudioFrame m_Frame;
@@ -150,6 +152,20 @@ TEST_CASE("the chord named last frame wins a tie")
 		REQUIRE(TopChord(run.Step({ MakeNote(A2), MakeNote(C4), MakeNote(E4), MakeNote(G4) })) == "Am7");
 		CHECK(TopChord(run.Step(ambiguous, 1.0)) == "C6");
 	}
+}
+
+TEST_CASE("the root named last frame is left for the key, and none once the window holds no notes")
+{
+	ChordRun run(TemplateSettings());
+	const std::vector<Adagio::Chord> chords = run.Step({ MakeNote(A2), MakeNote(C4), MakeNote(E4), MakeNote(G4) });
+	REQUIRE(TopChord(chords) == "Am7");
+	CHECK(chords[0].RootClass == 9);
+	CHECK(run.Persistent().LastChordRoot == 9);
+
+	// A second on, the window has emptied: no chord is named, though the last one is kept for CHORD_HOLD.
+	CHECK(run.Step({}, 1.0).empty());
+	CHECK(run.Persistent().LastChordRoot == -1);
+	CHECK(run.Persistent().PreviousChord.Name == "Am7");
 }
 
 TEST_CASE("template chords come best first, with probabilities that sum to 1")

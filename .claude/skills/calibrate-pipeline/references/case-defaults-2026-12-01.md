@@ -60,3 +60,40 @@ Real-time playback (`realtime.py`) of the two "as built" rows in bold came withi
   adjacent key costs hps 0.0025 at 8192.
 - Both calibration tracks are where the old values were fitted, so they favour them. A third track would show whether
   the new set's losses here are the price of its gains elsewhere.
+
+## Since 2026-12-04: Harmonic Rolloff 9 dB and chord roots in the key
+
+Two more changes, made together on 2026-12-04:
+
+- `CQTHarmonicSuppressor.ROLLOFF_DB` 12 → 9 dB (stage default). This was the user's middle ground: 6 dB took the harmonics
+  out of 1/k test tones but took real notes from the recordings too.
+- KeyDetector's new `CHORD_ROOT_WEIGHT`, 1. The root ChordPredictor named in the previous frame is counted in source
+  seconds and decayed like the notes. Its share then decides between the key found and that key's relative, in both
+  algorithms.
+
+The roots came from offline replays of the key on these runs (the mode study's "recordings" section). Adding them to
+the scale sums, or to every Krumhansl key, cost TOM, whose chart spends more beats on B minor than on A.
+
+Same setup as above, stepped runs, one per track. Every "roots 0" row is the new build with the weight at 0. It
+reproduced the old build's 9 dB runs frame for frame (7,502 and 8,582 frames).
+
+| Pipeline | Config | Mean | HDIYL | TOM | Key HDIYL | Key TOM | n/f |
+|---|---|---|---|---|---|---|---|
+| constantQ | 1 Dec: 12 dB, no roots | 0.846 | 0.842 | 0.850 | 0.896 | 0.783 | 11.0 / 10.6 |
+| constantQ | 9 dB, roots 0 | 0.840 | 0.831 | 0.849 | 0.898 | 0.851 | 9.7 / 10.2 |
+| constantQ | **as built: 9 dB, roots 1** | **0.847** | 0.833 | 0.861 | 0.913 | 0.969 | 9.7 / 10.2 |
+| constantQ | Krumhansl, roots 0 | 0.816 | 0.823 | 0.809 | 0.814 | 0.466 | 9.7 / 10.2 |
+| constantQ | Krumhansl, roots 1 | 0.816 | 0.823 | 0.810 | 0.814 | 0.480 | 9.7 / 10.2 |
+| hps (8192) | roots 0 | 0.859 | 0.878 | 0.840 | 0.911 | 0.650 | 16.4 / 16.6 |
+| hps (8192) | **as built: roots 1** | **0.859** | 0.878 | 0.840 | 0.911 | 0.654 | 16.4 / 16.6 |
+
+What it shows:
+
+- **Only the key column moves with the roots.** A key and its relative carry the same scale, so KeyGate passes the same
+  notes either way, and every other column is identical to four decimals. A replay of the key alone (KeyGate opened, so
+  the event's notes are its input) is therefore exact for this setting.
+- **9 dB costs 0.006 against 12**, almost all of it on HDIYL. The roots more than recover it. TOM's key, which wavered
+  between A major and F♯ minor, now scores 0.969, and the as-built set is level with 1 Dec's.
+- **Krumhansl** gains 0.014 on TOM's key and nothing on HDIYL's: its mistakes on these tracks are other keys, not the
+  relative. Scale Match stays both built-ins' algorithm.
+- Not measured: real-time playback (the roots work frame by frame, the same in both modes) and a third track.

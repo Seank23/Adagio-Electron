@@ -110,7 +110,10 @@ namespace Adagio
 			}
 
 			if (noteClasses.empty())
+			{
+				context->PersistentData->LastChordRoot = -1;
 				return;
+			}
 
 			double sum = std::reduce(notesHistogram.begin(), notesHistogram.end(), 0.0);
 			if (sum > 0)
@@ -130,6 +133,7 @@ namespace Adagio
 			std::vector<Chord> possibleChords = MatchTemplates(notesHistogram, bassHistogram, presenceSeconds, noteClasses, context->PersistentData->PreviousChord);
 
 			context->PersistentData->PreviousChord = possibleChords.empty() ? Chord() : possibleChords[0];
+			context->PersistentData->LastChordRoot = context->PersistentData->PreviousChord.RootClass;
 			context->ChordFrequencyHistogram = std::move(frequencyHistogram);
 			context->PredictedChords = std::move(possibleChords);
 		}
@@ -216,6 +220,7 @@ namespace Adagio
 			{
 				Chord chord;
 				chord.Root = NoteNames.at(candidate.Root);
+				chord.RootClass = candidate.Root;
 				chord.Quality = candidate.Template->Quality;
 				chord.Name = chord.Root + chord.Quality;
 				for (int interval : candidate.Template->Intervals)

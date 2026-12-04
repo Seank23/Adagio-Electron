@@ -13,8 +13,9 @@ namespace Adagio
 	{
 		float ROLLING_WINDOW = 20.0f;
 		std::string ALGORITHM = "Krumhansl";
+		float CHORD_ROOT_WEIGHT = 1.0f;
 
-		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(KeyDetectorSettings, ROLLING_WINDOW, ALGORITHM)
+		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(KeyDetectorSettings, ROLLING_WINDOW, ALGORITHM, CHORD_ROOT_WEIGHT)
 	};
 
 	class KeyDetector : public ConfigurableStage<KeyDetectorSettings>
@@ -59,8 +60,11 @@ namespace Adagio
 
 			auto& frequencyAccumulator = context->PersistentData->FreqAccumulator;
 			auto& noteClassAccumulator = context->PersistentData->NoteClassAccumulator;
+			auto& chordRootAccumulator = context->PersistentData->ChordRootAccumulator;
 
 			for (auto& value : noteClassAccumulator)
+				value *= decay;
+			for (auto& value : chordRootAccumulator)
 				value *= decay;
 
 			for (auto it = frequencyAccumulator.begin(); it != frequencyAccumulator.end();)
@@ -79,23 +83,26 @@ namespace Adagio
 				noteClassAccumulator[note.Midi % 12] += weight;
 			}
 
+			const int chordRoot = context->PersistentData->LastChordRoot;
+			if (chordRoot >= 0)
+				chordRootAccumulator[chordRoot] += dt;
+
 			context->KeyFrequencyHistogram = frequencyAccumulator;
 
 			std::array<double, 12> notesHistogram = noteClassAccumulator;
-			double sum = std::reduce(notesHistogram.begin(), notesHistogram.end(), 0.0);
 			// No notes means no key
-			if (sum <= 0.0)
+			if (Normalise(notesHistogram) <= 0.0)
 			{
 				context->PredictedKey = KeySignature{};
 				return;
 			}
-			for (auto& val : notesHistogram)
-				val /= sum;
+			std::array<double, 12> rootsHistogram = chordRootAccumulator;
+			Normalise(rootsHistogram);
 
 			if (m_Settings.ALGORITHM == "Krumhansl")
-				context->PredictedKey = FindKeyKrumhansl(notesHistogram);
+				context->PredictedKey = FindKeyKrumhansl(notesHistogram, rootsHistogram);
 			else
-				context->PredictedKey = FindKeyScaleMatch(notesHistogram);
+				context->PredictedKey = FindKeyScaleMatch(notesHistogram, rootsHistogram);
 		}
 
 		virtual AnalysisStageType GetType() const override
@@ -118,12 +125,30 @@ namespace Adagio
 					"name": "Algorithm",
 					"type": "enum",
 					"options": ["Scale Match", "Krumhansl"]
+				},
+				"CHORD_ROOT_WEIGHT": {
+					"name": "Chord Root Weight",
+					"type": "float",
+					"min": 0.0,
+					"max": 4.0
 				}
 			})");
 		}
 
 	private:
-		KeySignature FindKeyScaleMatch(const std::array<double, 12>& histogram) const
+		// Divides by the sum, if there is one, and returns the sum.
+		static double Normalise(std::array<double, 12>& histogram)
+		{
+			const double sum = std::reduce(histogram.begin(), histogram.end(), 0.0);
+			if (sum > 0.0)
+			{
+				for (auto& value : histogram)
+					value /= sum;
+			}
+			return sum;
+		}
+
+		KeySignature FindKeyScaleMatch(const std::array<double, 12>& histogram, const std::array<double, 12>& roots) const
 		{
 			std::array<double, 12> similarity{};
 			FindTotalScaleSimilarity(histogram, similarity);
@@ -140,13 +165,14 @@ namespace Adagio
 			}
 
 			int relativeMinorIndex = Scales.at(bestKey)[5]; // The 6th note in the major scale is the root of the relative minor
-			if (histogram[relativeMinorIndex] > histogram[bestKey])
+			const double weight = m_Settings.CHORD_ROOT_WEIGHT;
+			if (histogram[relativeMinorIndex] + weight * roots[relativeMinorIndex] > histogram[bestKey] + weight * roots[bestKey])
 				return MakeKeySignature(relativeMinorIndex, true);
 			return MakeKeySignature(bestKey, false);
 		}
 
 		// Krumhansl-Schmuckler: the key whose profile, rotated to its tonic, correlates best with the histogram.
-		KeySignature FindKeyKrumhansl(const std::array<double, 12>& histogram) const
+		KeySignature FindKeyKrumhansl(const std::array<double, 12>& histogram, const std::array<double, 12>& roots) const
 		{
 			const double histogramMean = std::reduce(histogram.begin(), histogram.end(), 0.0) / 12.0;
 			double histogramVariance = 0.0;
@@ -178,6 +204,11 @@ namespace Adagio
 				}
 			}
 
+			const int relativeTonic = bestIsMinor ? (bestTonic + 3) % 12 : (bestTonic + 9) % 12;
+			const double relativeCorrelation = ProfileCorrelation(histogram, histogramMean, histogramVariance, bestIsMinor ? KrumhanslMajor : KrumhanslMinor, relativeTonic);
+			const double weight = m_Settings.CHORD_ROOT_WEIGHT;
+			if (relativeCorrelation + weight * roots[relativeTonic] > bestCorrelation + weight * roots[bestTonic])
+				return MakeKeySignature(relativeTonic, !bestIsMinor);
 			return MakeKeySignature(bestTonic, bestIsMinor);
 		}
 

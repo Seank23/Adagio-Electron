@@ -11,7 +11,7 @@ namespace Adagio
 	{
 		int HARMONICS = 7;
 		int MATCH_CENTS = 30;
-		float ROLLOFF_DB = 12.0f;
+		float ROLLOFF_DB = 9.0f;
 		float KEEP_DB = 6.0f;
 		float STRENGTH = 1.0f;
 		float ROOT_DB = 12.0f;

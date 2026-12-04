@@ -12,7 +12,8 @@ which of those values carried over to a second track; read both before planning 
 `references/case-hps-partialtracking.md` calibrates hps on both tracks at once, ranked by their mean (2026-11-30), with
 the helpers for that (`scripts/multitrack/`). It also covers partialTracking, which scored lowest of the three and was
 removed on 2026-12-01. `references/case-defaults-2026-12-01.md` scores the defaults the user chose that day for a wider
-range of tracks (constantQ the default, at 0.846 against its calibrated 0.870 here): start a new run from those numbers.
+range of tracks (constantQ the default, at 0.846 against its calibrated 0.870 here), and in its last section the 9 dB
+rolloff and KeyDetector chord roots of 2026-12-04 (0.847): start a new run from those numbers.
 
 `$SKILL` below is this skill's directory, and `$W` is the workspace for one track.
 

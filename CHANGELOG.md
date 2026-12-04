@@ -2,6 +2,16 @@
 
 All notable changes to Adagio are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Adagio uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Chord roots in the key.** The Key Detector now also counts the roots of the chords the Chord Predictor names, over the same window as the notes, and uses them to choose between the key it found and that key's relative: C major or A minor, A major or F♯ minor. **Chord Root Weight** (1 by default, 0 for the notes alone) sets how much they count, with either algorithm. On the two calibration recordings, with Scale Match, the key scored higher on both: from 0.90 to 0.91 on the ballad, and from 0.85 to 0.97 on the synth-pop track, which had wavered between A major and F♯ minor. The notes and chords are unchanged, since a key and its relative share their notes. Krumhansl gains little, because its mistakes on those recordings are other keys, not the relative. Scale Match stays the default in both built-in pipelines.
+
+### Changed
+
+- **The CQT Harmonic Suppressor's Harmonic Rolloff is 9 dB an octave** (was 12), so it takes more of each note's harmonics. At 6 dB it took nearly all of them out of test tones, but on the two calibration recordings it took real notes too (0.819, against 0.846 at 12); 9 scores 0.840 there and takes more of the harmonics than 12. With the chord roots above, the Constant-Q defaults score 0.847 on those recordings, against 0.846 before these two changes. A value you changed keeps your value.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added

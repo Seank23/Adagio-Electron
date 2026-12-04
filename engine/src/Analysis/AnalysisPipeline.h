@@ -41,6 +41,7 @@ namespace Adagio
 	{
 		std::string Name;
 		std::string Root;
+		int RootClass = -1;
 		std::string Quality;
 		std::vector<Note> Notes;
 		double RootPresenceSeconds = 0.0;
@@ -69,8 +70,10 @@ namespace Adagio
 	{
 		std::deque<NoteFrame> ChordFrames;
 		std::array<double, 12> NoteClassAccumulator = { 0.0 };
+		std::array<double, 12> ChordRootAccumulator = { 0.0 };
 		std::map<int, float> FreqAccumulator;
 		Chord PreviousChord;
+		int LastChordRoot = -1;
 		
 		double TuningErrorSum = 0.0;
 		double TuningErrorWeight = 0.0;
