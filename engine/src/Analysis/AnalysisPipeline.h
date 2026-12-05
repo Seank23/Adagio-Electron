@@ -57,6 +57,10 @@ namespace Adagio
 		int TonicClass = -1;
 		std::string ModeName;
 		std::array<int, 7> Scale{};
+		
+		std::string Modal;
+		std::string ModalTonic;
+		int ModalTonicClass = -1;
 	};
 
 	struct NoteFrame
@@ -74,6 +78,9 @@ namespace Adagio
 		std::map<int, float> FreqAccumulator;
 		Chord PreviousChord;
 		int LastChordRoot = -1;
+		double KeyHeardSeconds = 0.0;
+		double KeyScaleSeconds = 0.0;
+		int KeyScale = -1;
 		
 		double TuningErrorSum = 0.0;
 		double TuningErrorWeight = 0.0;

@@ -14,9 +14,10 @@ const ROLE_COLORS = {
     outOfKey: { note: 'var(--text-muted)', bar: 'var(--border-strong)', percent: 'var(--text-muted)' },
 };
 
+// The engine sends a mode only when it isn't Ionian or Aeolian; its tonic is then the one highlighted.
 const roleOf = (key, scale, pitchClass) => {
     if (!key) return 'inKey';
-    if (pitchClass === key.tonicClass) return 'tonic';
+    if (pitchClass === (key.modal?.tonicClass ?? key.tonicClass)) return 'tonic';
     return scale.has(pitchClass) ? 'inKey' : 'outOfKey';
 };
 
@@ -39,7 +40,10 @@ const KeySection = () => {
     return (
         <Section>
             <SectionTitle>Key</SectionTitle>
-            <KeyName>{key?.name ?? '—'}</KeyName>
+            <KeyName>
+                {key?.name ?? '—'}
+                {key?.modal && <ModeName> / {key.modal.name}</ModeName>}
+            </KeyName>
             <PitchCaption>Pitch classes</PitchCaption>
             <Rows>
                 {NOTE_NAMES.map((name, pitchClass) => {
@@ -77,6 +81,12 @@ const KeyName = Styled.span`
     font: 600 26px/1.15 var(--font-ui);
     color: var(--text-primary);
     white-space: nowrap;
+`;
+
+const ModeName = Styled.span`
+    font-size: 18px;
+    font-weight: 500;
+    color: var(--text-secondary);
 `;
 
 const PitchCaption = Styled(Caption)`

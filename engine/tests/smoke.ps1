@@ -480,12 +480,12 @@ try {
         $bad = Invoke-EngineCommand -Cmd 'setAnalysisSetting' -Arguments @{ stage = 'CQTProcessor'; key = 'WINDOW'; value = 'Gaussian' }
         if ($bad.ok) { throw 'the engine accepted a window function it does not have' }
 
-        $good = Invoke-EngineCommand -Cmd 'setAnalysisSetting' -Arguments @{ stage = 'CQTProcessor'; key = 'WINDOW'; value = 'Hann' }
+        $good = Invoke-EngineCommand -Cmd 'setAnalysisSetting' -Arguments @{ stage = 'CQTProcessor'; key = 'WINDOW'; value = 'Hamming' }
         if (-not $good.ok) { throw "a valid setting was refused: $($good.error)" }
 
         $schema = (Invoke-EngineCommand -Cmd 'getAnalysisSchema').value
         $window = $schema.stages | Where-Object { $_.name -eq 'CQTProcessor' } | ForEach-Object { $_.settings } | Where-Object { $_.key -eq 'WINDOW' }
-        if ($window.value -ne 'Hann') { throw "the schema still reports $($window.value)" }
+        if ($window.value -ne 'Hamming') { throw "the schema still reports $($window.value)" }
     }
 
     Write-Host "`nPipelines (Stage 11)"
@@ -527,8 +527,8 @@ try {
 
     Test-Case 'pipelines.json holds the changed values, and never the A4 reference' {
         Invoke-EngineCommand -Cmd 'setAnalysisSetting' -Arguments @{ stage = 'NoteDetector'; key = 'A440_TUNING'; value = 442.0 } | Out-Null
-        $file = Read-PipelinesFile { param($f) (Get-FileSetting $f 'constantQ' 'CQTProcessor' 'WINDOW') -eq 'Hann' }
-        if ($null -eq $file) { throw "$pipelinesPath did not get the Hann window within 2 s" }
+        $file = Read-PipelinesFile { param($f) (Get-FileSetting $f 'constantQ' 'CQTProcessor' 'WINDOW') -eq 'Hamming' }
+        if ($null -eq $file) { throw "$pipelinesPath did not get the Hamming window within 2 s" }
         if ($file.active -ne 'constantQ') { throw "expected active constantQ, got $($file.active)" }
         # Only changes are stored, so a later default reaches every setting left alone.
         if ($file.version -ne 2) { throw "expected file version 2, got $($file.version)" }
@@ -560,7 +560,7 @@ try {
         if (-not $reply.ok) { throw "refused: $($reply.error)" }
         $file = Read-PipelinesFile { param($f) $f.active -eq 'hps' -and (Get-FileSetting $f 'hps' 'KeyDetector' 'ROLLING_WINDOW') -eq 30 } 1500
         if ($null -eq $file) { throw 'the file did not follow within 1.5 s' }
-        if ((Get-FileSetting $file 'constantQ' 'CQTProcessor' 'WINDOW') -ne 'Hann') { throw "the other pipeline's values were lost" }
+        if ((Get-FileSetting $file 'constantQ' 'CQTProcessor' 'WINDOW') -ne 'Hamming') { throw "the other pipeline's values were lost" }
         if ($null -ne (Get-FileSetting $file 'hps' 'NoteDetector' 'A440_TUNING')) { throw 'the file stores the per-track A4 reference' }
     }
 

@@ -187,6 +187,29 @@ describe('Sidebar', () => {
         expect(byNote.Gb.lastChild.textContent).toBe('66.7%');
     });
 
+    it('shows a mode beside the key and highlights its tonic, the scale unchanged', async () => {
+        const { store } = renderWithEngine(<Sidebar />);
+        act(() => store.dispatch(setAnalysisData(analysisEvent({
+            key: {
+                name: 'C Minor', tonic: 'C', tonicClass: 0, mode: 'Minor', scaleClasses: [3, 5, 7, 8, 10, 0, 2],
+                modal: { name: 'G Phrygian', tonic: 'G', tonicClass: 7, mode: 'Phrygian' },
+            },
+        }).value)));
+        await nextFrame();
+        expect(screen.getByText('/ G Phrygian', { exact: false })).toBeTruthy();
+        const byNote = rows();
+        expect(byNote.G.firstChild.style.color).toBe('var(--accent-secondary-text)');
+        expect(byNote.C.firstChild.style.color).toBe('var(--text-primary)');
+        expect(byNote.A.firstChild.style.color).toBe('var(--text-muted)');
+
+        act(() => store.dispatch(setAnalysisData(analysisEvent({
+            key: { name: 'C Minor', tonic: 'C', tonicClass: 0, mode: 'Minor', scaleClasses: [3, 5, 7, 8, 10, 0, 2], modal: null },
+        }).value)));
+        await nextFrame();
+        expect(screen.queryByText('/ G Phrygian', { exact: false })).toBeNull();
+        expect(rows().C.firstChild.style.color).toBe('var(--accent-secondary-text)');
+    });
+
     it('shows chord probabilities, sent as fractions, as percentages', async () => {
         const { store } = renderWithEngine(<Sidebar />);
         act(() => store.dispatch(setAnalysisData(analysisEvent({

@@ -50,3 +50,4 @@ app/dist/*
 engine/out/
 app/release/*
 app/test-results/*
+calibration/*

@@ -99,7 +99,7 @@ export const nextFrame = () => act(() => new Promise(resolve => requestAnimation
 
 // One analysis event's payload, shaped as AnalysisPipeline::GetResultJson sends it.
 export const analysisEvent = ({
-    key = { name: 'Gb Major', tonic: 'Gb', tonicClass: 6, mode: 'Major', scaleClasses: [6, 8, 10, 11, 1, 3, 5] },
+    key = { name: 'Gb Major', tonic: 'Gb', tonicClass: 6, mode: 'Major', scaleClasses: [6, 8, 10, 11, 1, 3, 5], modal: null },
     keyHistogram = [{ frequency: 369.99, score: 4 }, { frequency: 466.16, score: 2 }],
     chords = [{ name: 'Bbm9', probability: 0.404 }, { name: 'Db6', probability: 0.298 }],
     notes = [{ name: 'Bb', frequency: 233.08, errorCents: 2, midi: 58 }],

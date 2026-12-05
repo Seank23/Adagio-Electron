@@ -13,7 +13,7 @@ namespace Adagio
 {
 	struct CQTProcessorSettings
 	{
-		std::string WINDOW = "Hamming";
+		std::string WINDOW = "Hann";
 		float MIN_FREQ = 55.0f;
 		float MAX_FREQ = 4000.0f;
 		std::string BINS_PER_OCTAVE = "36";

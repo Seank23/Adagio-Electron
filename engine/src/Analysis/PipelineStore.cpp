@@ -454,7 +454,7 @@ namespace Adagio
 					BuiltInStage<PeakExtractor>({ .MAX_FREQ = 2000.0f, .MIN_PROMINENCE = 0.9f, .MIN_SNR_DB = 7.0f, .MIN_SEMITONE_DISTANCE = 0.75f, .NEIGHBOUR_SPAN = 2.5f, .NEIGHBOUR_DB = 10.0f, .SCORE_THRESHOLD = 0.0f }),
 					BuiltInStage<PresenceFilter>({ .OCTAVE_HOLD = 1.0f }),
 					BuiltInStage<NoteDetector>({ .ERROR_THRESHOLD = 50.0f }),
-					BuiltInStage<KeyDetector>({ .ROLLING_WINDOW = 50.0f, .ALGORITHM = "Scale Match" }),
+					BuiltInStage<KeyDetector>({ .ROLLING_WINDOW = 50.0f, .ALGORITHM = "Scale Match", .DETECT_MODES = "Yes" }),
 					BuiltInStage<KeyGate>(),
 					BuiltInStage<ChordPredictor>({ .ROLLING_WINDOW = 0.5f })
 				}

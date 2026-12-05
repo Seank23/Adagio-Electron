@@ -3,6 +3,7 @@
 #include "../AnalysisPipeline.h"
 #include "../AnalysisUtils.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numeric>
@@ -14,8 +15,13 @@ namespace Adagio
 		float ROLLING_WINDOW = 20.0f;
 		std::string ALGORITHM = "Krumhansl";
 		float CHORD_ROOT_WEIGHT = 1.0f;
+		std::string DETECT_MODES = "No";
+		float TONIC_MARGIN = 0.3f;
+		float MODE_WARM_UP = 30.0f;
+		float SCALE_CHANGE_HOLD = 15.0f;
+		float MODE_RATIO = 1.5f;
 
-		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(KeyDetectorSettings, ROLLING_WINDOW, ALGORITHM, CHORD_ROOT_WEIGHT)
+		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(KeyDetectorSettings, ROLLING_WINDOW, ALGORITHM, CHORD_ROOT_WEIGHT, DETECT_MODES, TONIC_MARGIN, MODE_WARM_UP, SCALE_CHANGE_HOLD, MODE_RATIO)
 	};
 
 	class KeyDetector : public ConfigurableStage<KeyDetectorSettings>
@@ -23,6 +29,17 @@ namespace Adagio
 	private:
 		static constexpr float PRUNE_THRESHOLD = 1e-6f;
 		static constexpr double MIN_HISTOGRAM_VARIANCE = 1e-12;
+		static constexpr double MIN_MODE_SHARE = 0.02;
+		static constexpr int IONIAN = 0;
+		static constexpr int AEOLIAN = 5;
+
+		// The major scale's steps, and the modes on its first six degrees (Locrian, with no perfect fifth, is never a tonic).
+		static constexpr std::array<int, 7> MajorSteps = { 0, 2, 4, 5, 7, 9, 11 };
+		static constexpr std::array<std::string_view, 6> DegreeModes = { "Ionian", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Aeolian" };
+		// For each degree: the note that tells its mode apart and the plain mode's note in its place, in semitones above the tonic.
+		static constexpr std::array<std::array<int, 2>, 6> TellingNotes = { {
+			{ -1, -1 }, { 9, 8 }, { 1, 2 }, { 6, 5 }, { 10, 11 }, { -1, -1 }
+		} };
 
 		// Krumhansl-Kessler probe-tone ratings, indexed by semitones above the tonic.
 		static constexpr std::array<double, 12> KrumhanslMajor = {
@@ -96,13 +113,14 @@ namespace Adagio
 				context->PredictedKey = KeySignature{};
 				return;
 			}
+			context->PersistentData->KeyHeardSeconds += dt;
 			std::array<double, 12> rootsHistogram = chordRootAccumulator;
 			Normalise(rootsHistogram);
 
 			if (m_Settings.ALGORITHM == "Krumhansl")
 				context->PredictedKey = FindKeyKrumhansl(notesHistogram, rootsHistogram);
 			else
-				context->PredictedKey = FindKeyScaleMatch(notesHistogram, rootsHistogram);
+				context->PredictedKey = FindKeyScaleMatch(notesHistogram, rootsHistogram, *context->PersistentData, dt);
 		}
 
 		virtual AnalysisStageType GetType() const override
@@ -131,6 +149,37 @@ namespace Adagio
 					"type": "float",
 					"min": 0.0,
 					"max": 4.0
+				},
+				"DETECT_MODES": {
+					"name": "Detect Modes",
+					"type": "enum",
+					"options": ["Yes", "No"]
+				},
+				"TONIC_MARGIN": {
+					"name": "Tonic Margin",
+					"type": "float",
+					"min": 0.0,
+					"max": 2.0
+				},
+				"MODE_WARM_UP": {
+					"name": "Mode Warm-Up",
+					"type": "float",
+					"unit": "s",
+					"min": 0.0,
+					"max": 120.0
+				},
+				"SCALE_CHANGE_HOLD": {
+					"name": "Scale Change Hold",
+					"type": "float",
+					"unit": "s",
+					"min": 0.0,
+					"max": 60.0
+				},
+				"MODE_RATIO": {
+					"name": "Mode Note Ratio",
+					"type": "float",
+					"min": 1.0,
+					"max": 5.0
 				}
 			})");
 		}
@@ -148,7 +197,7 @@ namespace Adagio
 			return sum;
 		}
 
-		KeySignature FindKeyScaleMatch(const std::array<double, 12>& histogram, const std::array<double, 12>& roots) const
+		KeySignature FindKeyScaleMatch(const std::array<double, 12>& histogram, const std::array<double, 12>& roots, PersistentData& data, double dt) const
 		{
 			std::array<double, 12> similarity{};
 			FindTotalScaleSimilarity(histogram, similarity);
@@ -164,11 +213,58 @@ namespace Adagio
 				}
 			}
 
+			if (bestKey != data.KeyScale)
+			{
+				data.KeyScale = bestKey;
+				data.KeyScaleSeconds = 0.0;
+			}
+			else
+				data.KeyScaleSeconds += dt;
+
 			int relativeMinorIndex = Scales.at(bestKey)[5]; // The 6th note in the major scale is the root of the relative minor
 			const double weight = m_Settings.CHORD_ROOT_WEIGHT;
-			if (histogram[relativeMinorIndex] + weight * roots[relativeMinorIndex] > histogram[bestKey] + weight * roots[bestKey])
-				return MakeKeySignature(relativeMinorIndex, true);
-			return MakeKeySignature(bestKey, false);
+			const bool isMinor = histogram[relativeMinorIndex] + weight * roots[relativeMinorIndex] > histogram[bestKey] + weight * roots[bestKey];
+
+			if (m_Settings.DETECT_MODES == "Yes" && data.KeyHeardSeconds >= m_Settings.MODE_WARM_UP && data.KeyScaleSeconds >= m_Settings.SCALE_CHANGE_HOLD)
+				return FindModalKey(histogram, bestKey, isMinor ? AEOLIAN : IONIAN);
+			return isMinor ? MakeKeySignature(relativeMinorIndex, true) : MakeKeySignature(bestKey, false);
+		}
+
+		// Another of the scale's six tonics replaces the pair's when its tonic + half its fifth + half its third leads by
+		// TONIC_MARGIN, and, for a mode other than Ionian or Aeolian, when its telling note carries MODE_RATIO times the
+		// plain mode's note. The key then names the scale's major or relative minor, by the mode's third.
+		KeySignature FindModalKey(const std::array<double, 12>& histogram, int scale, int pairDegree) const
+		{
+			auto tonicOf = [scale](int degree) { return (scale + MajorSteps[degree]) % 12; };
+			std::array<double, 6> scores{};
+			for (int degree = 0; degree < 6; degree++)
+			{
+				const int tonic = tonicOf(degree);
+				const int third = (scale + MajorSteps[(degree + 2) % 7]) % 12;
+				scores[degree] = histogram[tonic] + 0.5 * histogram[(tonic + 7) % 12] + 0.5 * histogram[third];
+			}
+			const int best = (int)(std::max_element(scores.begin(), scores.end()) - scores.begin());
+
+			const int relativeMinor = tonicOf(AEOLIAN);
+			KeySignature pairKey = pairDegree == AEOLIAN ? MakeKeySignature(relativeMinor, true) : MakeKeySignature(scale, false);
+			if (best == pairDegree || scores[best] <= (1.0 + m_Settings.TONIC_MARGIN) * scores[pairDegree])
+				return pairKey;
+			if (best == IONIAN || best == AEOLIAN)
+				return best == AEOLIAN ? MakeKeySignature(relativeMinor, true) : MakeKeySignature(scale, false);
+
+			const int tonic = tonicOf(best);
+			const double telling = histogram[(tonic + TellingNotes[best][0]) % 12];
+			const double plain = histogram[(tonic + TellingNotes[best][1]) % 12];
+			const bool isMinor = best == 1 || best == 2;
+			const bool thirdAgrees = (histogram[(tonic + 3) % 12] > histogram[(tonic + 4) % 12]) == isMinor;
+			if (!thirdAgrees || telling < MIN_MODE_SHARE || telling <= m_Settings.MODE_RATIO * plain)
+				return pairKey;
+
+			KeySignature key = isMinor ? MakeKeySignature(relativeMinor, true) : MakeKeySignature(scale, false);
+			key.Modal = DegreeModes[best];
+			key.ModalTonic = NoteNames.at(tonic);
+			key.ModalTonicClass = tonic;
+			return key;
 		}
 
 		// Krumhansl-Schmuckler: the key whose profile, rotated to its tonic, correlates best with the histogram.

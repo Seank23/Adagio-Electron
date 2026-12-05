@@ -27,7 +27,7 @@ const analysisSlice = createSlice({
             const key = action.payload?.detectedKey;
             if (!key?.name)
                 state.detectedKey = null;
-            else if (key.name !== state.detectedKey?.name)
+            else if (key.name !== state.detectedKey?.name || (key.modal?.name ?? null) !== (state.detectedKey?.modal?.name ?? null))
                 state.detectedKey = key;
             state.predictedChords = action.payload?.predictedChords || [];
         },

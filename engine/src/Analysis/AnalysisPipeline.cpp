@@ -321,6 +321,7 @@ namespace Adagio
 			chordsJson.push_back({ {"name", chord.Name}, {"probability", chord.Probability} });
 		auto& keySig = result.Context->PredictedKey;
 		nlohmann::json keyJson = { {"name", keySig.Name}, {"tonic", keySig.Tonic}, {"tonicClass", keySig.TonicClass}, {"mode", keySig.ModeName}, {"scaleClasses", keySig.Scale}};
+		keyJson["modal"] = keySig.Modal.empty() ? nlohmann::json(nullptr) : nlohmann::json{ {"name", keySig.ModalTonic + " " + keySig.Modal}, {"tonic", keySig.ModalTonic}, {"tonicClass", keySig.ModalTonicClass}, {"mode", keySig.Modal} };
 		const std::optional<float>& tuningError = result.Context->AvgTuningError;
 		nlohmann::json tuningErrorJson = tuningError ? nlohmann::json(*tuningError) : nlohmann::json(nullptr);
 
