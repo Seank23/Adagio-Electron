@@ -15,6 +15,10 @@ All notable changes to Adagio are recorded here. The format follows [Keep a Chan
 - **The CQT Harmonic Suppressor's Harmonic Rolloff is 9 dB an octave** (was 12), so it takes more of each note's harmonics. At 6 dB it took nearly all of them out of test tones, but on the two calibration recordings it took real notes too (0.819, against 0.846 at 12); 9 scores 0.840 there and takes more of the harmonics than 12. With the chord roots above, the Constant-Q defaults score 0.847 on those recordings, against 0.846 before these two changes. A value you changed keeps your value.
 - **The CQT stage's Window is Hann** (was Hamming). With Hamming, a few low notes leaked a ghost note three semitones above: on a test tone C3 put a quarter of its weight on E♭3, enough to make a single C read as C minor. Hann leaves no note more than 5% of another's weight from E2 to E5. It also keeps fewer than half as many values in each transform, so the transform does about half the work. On the two calibration recordings the Constant-Q defaults score 0.844 with it, against 0.847, at a few tenths of a note a frame fewer, and the key and modes on a third, modal recording are unchanged. A window you changed keeps your value.
 
+### Fixed
+
+- **The analysis is in time with the music.** The notes, spectrum, key and chords ran behind playback, by 23 ms for a 44.1 kHz file and 21 ms for a 48 kHz one, because the resampler's own delay was left in the analysis stream. The same delay cut that much off the end of the track's analysis.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added

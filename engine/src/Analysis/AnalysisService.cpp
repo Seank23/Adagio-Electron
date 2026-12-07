@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 namespace Adagio
 {
@@ -347,9 +348,13 @@ namespace Adagio
 		}
 
 		kfr::samplerate_converter<float> resampler = kfr::resampler<float>(kfr::resample_quality::high, (size_t)sampleRate, (size_t)source.SampleRate);
-		kfr::univector<float> resampled(resampler.output_size_for_input(sourceSamples));
-		resampler.process(resampled, mono);
-		return resampled;
+		const size_t outputSamples = (size_t)resampler.output_size_for_input(sourceSamples);
+
+		const size_t delay = (size_t)std::lround(resampler.get_fractional_delay());
+		mono.resize(sourceSamples + (size_t)std::ceil((delay + 1) * source.SampleRate / sampleRate), 0.0f);
+		kfr::univector<float> delayed(resampler.output_size_for_input(mono.size()));
+		resampler.process(delayed, mono);
+		return kfr::univector<float>(delayed.begin() + delay, delayed.begin() + delay + outputSamples);
 	}
 
 	nlohmann::json AnalysisService::ParamsJson(const AnalysisParams& params)

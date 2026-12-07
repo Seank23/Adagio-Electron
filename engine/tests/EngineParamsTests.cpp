@@ -32,6 +32,33 @@ namespace
 		return audio;
 	}
 
+	Adagio::AudioData MakeStereoBurst(float centreSeconds, float sampleRate)
+	{
+		Adagio::AudioData audio = MakeStereoTone(440.0f, sampleRate, 1.0f);
+		for (auto& channel : audio.PCMData)
+		{
+			for (int i = 0; i < audio.SamplesPerChannel; ++i)
+			{
+				const float deviations = ((float)i / sampleRate - centreSeconds) / 0.002f;
+				channel[i] *= std::exp(-0.5f * deviations * deviations);
+			}
+		}
+		return audio;
+	}
+
+	double EnergyCentreSeconds(const kfr::univector<float>& samples, float sampleRate)
+	{
+		double energy = 0.0;
+		double moment = 0.0;
+		for (size_t i = 0; i < samples.size(); ++i)
+		{
+			const double power = (double)samples[i] * samples[i];
+			energy += power;
+			moment += power * (double)i / sampleRate;
+		}
+		return energy > 1e-3 ? moment / energy : -1.0;
+	}
+
 	bool AllFinite(const kfr::univector<float>& samples)
 	{
 		for (float sample : samples)
@@ -194,5 +221,26 @@ TEST_CASE("Preprocess mixes to mono and resamples to the analysis rate")
 		const kfr::univector<float> out = Adagio::AnalysisService::Preprocess(source, 8000.0f);
 		REQUIRE(out.size() == 4000);
 		CHECK(out[100] == doctest::Approx(source.PCMData[0][100]));
+	}
+}
+
+TEST_CASE("Preprocess keeps the analysis stream in time with the source")
+{
+	// The resampler's filter delays its output by 1024 source samples at these rates, 23 ms at 44.1 kHz.
+	for (float sourceRate : { 11025.0f, 44100.0f, 48000.0f, 96000.0f })
+	{
+		for (int analysisRate : Adagio::Protocol::SampleRates)
+		{
+			for (float centre : { 0.01f, 0.5f, 0.99f })
+			{
+				CAPTURE(sourceRate);
+				CAPTURE(analysisRate);
+				CAPTURE(centre);
+				const Adagio::AudioData source = MakeStereoBurst(centre, sourceRate);
+				const kfr::univector<float> out = Adagio::AnalysisService::Preprocess(source, (float)analysisRate);
+				CHECK(std::abs((int)out.size() - analysisRate) <= 1);
+				CHECK(std::abs(EnergyCentreSeconds(out, (float)analysisRate) - centre) < 0.001);
+			}
+		}
 	}
 }
