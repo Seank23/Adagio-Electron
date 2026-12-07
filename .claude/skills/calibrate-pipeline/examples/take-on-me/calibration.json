@@ -1,5 +1,5 @@
 {
-  "wav": "TakeOnMe_Analysis.wav",
+  "wav": "calibration/TakeOnMe_Analysis.wav",
   "pipeline": "constantQ",
   "engine": {"sampleRate": 8000, "frameLength": 8192, "hopSize": 64}
 }

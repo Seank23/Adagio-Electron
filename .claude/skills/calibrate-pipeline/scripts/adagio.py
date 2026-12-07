@@ -25,6 +25,7 @@ def frame_of(value, t):
         'notes': [(n['midi'], n['score'], n['magnitude'], n['errorCents']) for n in value['notes'] or []],
         'chords': [(c['name'], c['probability']) for c in (value['predictedChords'] or [])[:3]],
         'key': value['detectedKey']['name'],
+        'modal': (value['detectedKey'].get('modal') or {}).get('name'),
         'tuning': value['avgTuningError'],
     }
 
@@ -48,9 +49,14 @@ class Engine:
         self.events = []
 
     def _connect(self):
+        # skip_utf8_validation: without the optional wsaccel package, websocket-client checks every text frame's UTF-8
+        # in pure Python, about 5 ms for a 60 KB analysis event (ten times the json.loads). That was what made runs
+        # slower than real time and, late in a long track, let the client fall more than a second behind the engine's
+        # ping and be dropped. The engine writes its JSON with nlohmann, so the check guards against nothing.
         for _ in range(50):
             try:
-                return websocket.create_connection(f'ws://127.0.0.1:{PORT}', origin=ORIGIN, timeout=60)
+                return websocket.create_connection(f'ws://127.0.0.1:{PORT}', origin=ORIGIN, timeout=60,
+                                                   skip_utf8_validation=True)
             except OSError:
                 time.sleep(0.1)
         raise RuntimeError('could not connect to the engine')
@@ -140,32 +146,37 @@ class Engine:
     def step_all(self, max_steps=1_000_000, batch=64):
         """Rewind, clear the trackers, then step to the end. Returns one frame dict per analysis event.
 
-        Steps go out in batches: 64 keeps the socket busy without the engine falling behind (128 with dense output
-        dropped connections; 16 spent most of its time on round trips)."""
+        `batch` stepFrames stay in flight: a new one goes out as each reply comes back, rather than in rounds that wait
+        for the last reply. An analysis event (up to ~95 KB late in a long track, mostly keyHistogram) does not fit the
+        engine's socket buffer in one write, and IXWebSocket leaves the rest for its connection thread, whose wake-up
+        is sometimes missed. Then the tail waits for the 1 s poll timeout, unless another send flushes it first. In
+        rounds, the last event of every round had nothing behind it, and half the rounds stalled ~0.8 s that way."""
         self.check('seek', 0)
         self.request('resetAnalysis')
         self.events.clear()
         frames = []
         pending_ts = None
         done = False
-        steps = 0
-        while not done and steps < max_steps:
-            ids = [self.send('stepFrame') for _ in range(batch)]
-            steps += batch
-            outstanding = set(str(i) for i in ids)
-            while outstanding:
-                kind, msg = self.receive()
-                if kind == 'binary':
-                    if msg['kind'] in SPECTRUM_KINDS:
-                        pending_ts = msg['timestamp']
-                    continue
-                t = msg.get('type')
-                if t == 'reply':
-                    rid = str(msg.get('id'))
-                    if rid in outstanding:
-                        outstanding.discard(rid)
-                        if not msg['ok']:
-                            done = True   # stepFrame is refused at the end of the file
-                elif t == 'analysis':
-                    frames.append(frame_of(msg['value'], pending_ts))
+        sent = 0
+        outstanding = set()
+        while True:
+            while not done and sent < max_steps and len(outstanding) < batch:
+                outstanding.add(str(self.send('stepFrame')))
+                sent += 1
+            if not outstanding:
+                break
+            kind, msg = self.receive()
+            if kind == 'binary':
+                if msg['kind'] in SPECTRUM_KINDS:
+                    pending_ts = msg['timestamp']
+                continue
+            t = msg.get('type')
+            if t == 'reply':
+                rid = str(msg.get('id'))
+                if rid in outstanding:
+                    outstanding.discard(rid)
+                    if not msg['ok']:
+                        done = True   # stepFrame is refused at the end of the file; the rest in flight are too
+            elif t == 'analysis':
+                frames.append(frame_of(msg['value'], pending_ts))
         return frames

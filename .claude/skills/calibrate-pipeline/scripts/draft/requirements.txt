@@ -1,0 +1,27 @@
+# The drafting venv (TRANSCRIPTION-PLAN.md, Phase 0), as installed 2026-12-05 on Python 3.13.5:
+#
+#   py -3.13 -m venv calibration/.venv
+#   calibration/.venv/Scripts/python -m pip install -r .claude/skills/calibrate-pipeline/scripts/draft/requirements.txt
+#   # demucs and audio-separator pull torch up to a CPU 2.15; put the CUDA 2.8 build back:
+#   calibration/.venv/Scripts/python -m pip install --force-reinstall --no-deps torch==2.8.0 torchaudio==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu126
+#   # Basic Pitch pins a numpy that won't build on 3.13; it runs from its bundled ONNX model without its deps:
+#   calibration/.venv/Scripts/python -m pip install --no-deps basic-pitch==0.4.0
+#   # audio-separator runs ffmpeg; carry one in the venv rather than on the system:
+#   cp "$(calibration/.venv/Scripts/python -c 'import imageio_ffmpeg as i;print(i.get_ffmpeg_exe())')" calibration/.venv/Scripts/ffmpeg.exe
+#
+# onnxruntime-gpu 1.32 is built for CUDA 13 and can't load beside torch's CUDA 12; ONNX models (Basic Pitch) fall
+# back to the CPU, which is the provider Phase 4 measures anyway.
+demucs==4.1.0
+audio-separator[gpu]==0.49.1
+audioread
+torchcrepe==0.0.24
+librosa==1.0.1
+soundfile==0.14.0
+onnxruntime-gpu==1.32.0
+pretty_midi==0.2.11.post0
+mir_eval==0.8.2
+imageio-ffmpeg
+# bench_scnet.py: SCNet's code is ZFTurbo's Music-Source-Separation-Training (MIT), cloned rather than installed:
+#   git clone --depth 1 https://github.com/ZFTurbo/Music-Source-Separation-Training calibration/vendor/MSST
+# (a939b38, 2 Dec 2026). Of its requirements only omegaconf was missing here.
+omegaconf

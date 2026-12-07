@@ -97,3 +97,19 @@ What it shows:
 - **Krumhansl** gains 0.014 on TOM's key and nothing on HDIYL's: its mistakes on these tracks are other keys, not the
   relative. Scale Match stays both built-ins' algorithm.
 - Not measured: real-time playback (the roots work frame by frame, the same in both modes) and a third track.
+
+## Since 2026-12-04, later: the CQT window is Hann
+
+`CQTProcessor`'s `WINDOW` default moved from Hamming to Hann, at the user's request, after the mode study traced a side
+peak (C3 → E♭3, 25% of the note's weight at 8192) to Hamming's slowly falling sidelobes against the kernels'
+`SPARSITY_THRESHOLD` cut. Measured with `WINDOW` Hann set on the as-built defaults above (the same engine), stepped,
+frame 8192, hop 64:
+
+| Config | Mean | HDIYL | TOM | Key HDIYL | Key TOM | n/f |
+|---|---|---|---|---|---|---|
+| Hamming (the defaults above) | 0.847 | 0.833 | 0.861 | 0.913 | 0.969 | 9.7 / 10.2 |
+| **Hann** | **0.844** | 0.828 | 0.860 | 0.909 | 0.969 | 9.5 / 9.5 |
+
+Harmony (the bass) loses 0.009–0.018 and precision gains 0.003–0.008. On *Cariño* (`case-carino-key.md`) the key
+moves from 0.609 to 0.603 and the mode readings don't change. The as-built default has not been run on its own:
+a run of the new build with only `"a4"` should reproduce the Hann row exactly.

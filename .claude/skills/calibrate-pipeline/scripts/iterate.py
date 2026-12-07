@@ -10,7 +10,8 @@ batch.json is a list of configs (or one):
      "settings": {"PeakExtractor": {"MIN_PROMINENCE": 0.2}}}   on top of the pipeline's own defaults
 
 Each run appends one line to runs/log.jsonl and, unless --no-frames, writes its frames to runs/NNN.json (2-8 MB each;
-diagnose.py needs them). Runs take about as long as the track at hop 64 (a 60 s track: ~105 s). Run one batch at a time:
+diagnose.py needs them). A run steps through the track in about a third of its length at hop 64 (Take On Me's 69 s:
+24 s; Cariño's 4:19: 104 s), plus the scoring. Run one batch at a time:
 every run needs port 9001.
 """
 import argparse
@@ -34,8 +35,9 @@ def next_index(runs):
 
 
 def line(n, name, r, extra=''):
+    scale = f" (scale {r['scale']:.3f})" if 'scale' in r else ''
     return (f"#{n:3d} {name:44s} total {r['total']:.3f}  mel {r['melody']:.3f}  harm {r['harmony']:.3f}  "
-            f"prec {r['precision']:.3f}  chord {r['chord']:.3f}  key {r['key']:.3f}  F1 {notes_f1(r):.3f}  "
+            f"prec {r['precision']:.3f}  chord {r['chord']:.3f}  key {r['key']:.3f}{scale}  F1 {notes_f1(r):.3f}  "
             f"n/f {r['notesPerFrame']:.2f}{extra}")
 
 
@@ -94,8 +96,10 @@ def main():
                 try:
                     params, pipeline = runner.prepare(run)
                     t0 = time.time()
-                    # The last attempt steps 32 frames a round trip: twice as slow, but dense output no longer drops.
-                    frames = runner.engine.step_all(batch=64 if attempt < 2 else 32)
+                    # stepFrames in flight (adagio.py's step_all). 64 has run whole 4-minute tracks without a drop;
+                    # ADAGIO_STEP_BATCH overrides it, should a drop come back.
+                    step = int(os.environ.get('ADAGIO_STEP_BATCH', 0)) or 64
+                    frames = runner.engine.step_all(batch=step)
                     break
                 except Exception as ex:   # a dropped socket: restart the engine and run the same config again
                     print('  run failed, retrying:', repr(ex), flush=True)

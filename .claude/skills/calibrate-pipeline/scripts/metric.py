@@ -8,11 +8,16 @@ Notes (70%)
   harmony 20%   half the bass note (exact 1.0, another octave 0.5), half the share of the chart chord's pitch classes
                 found; just the chord share where no bass note is sounding.
   precision 20% share of the frame's notes whose pitch class is a chord tone, or a melody or bass note, of anything
-                sounding within [t - 0.30, t + 0.05].
+                sounding within [t - 0.30, t + 0.05]. Neither it nor melody counts in the truth's soloBars.
 Labels (30%)
   chord 20%     top predicted chord: 0.5 for the root (either note of a slash chord) + 0.5 x Jaccard of the pitch-class
                 sets, best over the chart chords within [t - 0.30, t + 0.05].
-  key 10%       the credit truth.json's "key" gives the detected key name ("Eb Major": 1.0, "C Minor": 0.5).
+  key 10%       the credit truth.json's "key" gives the detected key name ("Eb Major": 1.0, "C Minor": 0.5), or the bar's
+                entry in "keySections" where the song changes key.
+
+Reported, with no weight in the total
+  scale         share of frames whose key is drawn from truth.json's "scale" (a key and its relative share one). The key
+                column can fall while this rises, when the right tonic was only reached through a wrong scale.
 
 usage: python metric.py runs/NNN.json [--work DIR]      prints the totals and a per-bar breakdown
 """
@@ -26,7 +31,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import workspace
-from truth import Truth, engine_chord
+from truth import Truth, engine_chord, scale_of
 
 WEIGHTS = {'melody': 0.30, 'harmony': 0.20, 'precision': 0.20, 'chord': 0.20, 'key': 0.10}
 MELODY_HOLD = 0.10            # a note must have sounded this long before the frame to be required
@@ -48,6 +53,15 @@ class Reference:
         i = bisect.bisect_right(self.times, t) - 1
         g = self.grid[i]
         return g, g['beat'] + (t - g['time']) / (g['next'] - g['time'])
+
+    def in_solo(self, t):
+        """Whether t is in a bar whose improvised line the score doesn't have, so its notes can't be called wrong."""
+        loc = self.locate(t)
+        return loc is not None and loc[0]['audioBar'] in self.truth.solo_bars
+
+    def key_credit(self, t, name, modal=None):
+        loc = self.locate(t)
+        return 0.0 if loc is None else self.truth.key_credit_at(loc[0]['audioBar'], name, modal)
 
     def notes_at(self, t, part):
         loc = self.locate(t)
@@ -93,6 +107,7 @@ def score_frames(frames, ref, detail=False):
     truth = ref.truth
     acc = {k: [] for k in WEIGHTS}
     per_bar = {}
+    scales = []
 
     def add(bar, part, value):
         acc[part].append(value)
@@ -109,7 +124,8 @@ def score_frames(frames, ref, detail=False):
         midis = {n[0] for n in f['notes']}
         pcs = {m % 12 for m in midis}
 
-        required = ref.notes_through(t - MELODY_HOLD, t, 'melody')
+        solo = bar in truth.solo_bars
+        required = set() if solo else ref.notes_through(t - MELODY_HOLD, t, 'melody')
         if required:
             vals = [1.0 if m in midis else ((1.0 if loose else 0.5) if m % 12 in pcs else 0.0) for m in required]
             add(bar, 'melody', float(np.mean(vals)))
@@ -126,7 +142,7 @@ def score_frames(frames, ref, detail=False):
 
         window = (t + TOLERANCE[0], t + TOLERANCE[1])
         chart = ref.chords_within(*window)
-        if midis:
+        if midis and not solo:
             allowed = set()
             for c in chart:
                 allowed |= truth.chords[c][1]
@@ -144,12 +160,16 @@ def score_frames(frames, ref, detail=False):
                     best = max(best, 0.5 * (root in roots) + 0.5 * jac)
             add(bar, 'chord', best)
 
-        acc['key'].append(truth.key_credit.get(f['key'], 0.0))
+        add(bar, 'key', truth.key_credit_at(bar, f['key'], f.get('modal')))
+        scales.append(scale_of(f['key']) in truth.scales_at(bar))
 
     parts = {k: float(np.mean(v)) if v else 0.0 for k, v in acc.items()}
-    total = sum(WEIGHTS[k] * parts[k] for k in WEIGHTS)
+    weights = truth.weights or WEIGHTS
+    total = sum(weights.get(k, 0.0) * parts[k] for k in WEIGHTS)
     in_bars = [len(f['notes']) for f in frames if ref.locate(f['t'])]
     out = {'total': total, **parts, 'notesPerFrame': float(np.mean(in_bars)) if in_bars else 0.0}
+    if truth.scale is not None or truth.key_sections:
+        out['scale'] = float(np.mean(scales)) if scales else 0.0
     if detail:
         out['perBar'] = {b: {k: float(np.mean(v)) for k, v in d.items()} for b, d in sorted(per_bar.items())}
     return out

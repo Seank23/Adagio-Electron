@@ -1,0 +1,27 @@
+{
+  "title": "Cariño (The Marías), the whole 4:18, key only",
+  "source": "calibration/The Marias - Carino.mp3 (MP3, 48 kHz). Key from the user, who agrees with MusicAnalyser: mostly G Phrygian",
+  "notes": [
+    "Key only: no chords, melody or bass, so only the metric's key column means anything; precision reads 0.",
+    "Adagio names only major and minor keys. G Minor (the tonic) scores 1; Eb Major and C Minor (G Phrygian's exact notes, wrong tonic) 0.5. The user's choice, 2026-12-04.",
+    "The grid is one 'bar' a second over the whole track, so every frame is scored."
+  ],
+  "beatsPerBar": 4,
+  "scale": "Eb Major",
+  "key": {
+    "G Minor": 1.0,
+    "Eb Major": 0.5,
+    "C Minor": 0.5
+  },
+  "form": [
+    1
+  ],
+  "bars": [
+    {
+      "bar": 1,
+      "chords": [],
+      "melody": [],
+      "bass": []
+    }
+  ]
+}

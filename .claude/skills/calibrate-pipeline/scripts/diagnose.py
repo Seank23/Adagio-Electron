@@ -46,7 +46,7 @@ def main():
         pcs = {m % 12 for m in midis}
         for m in midis:
             octs[m // 12 - 1] += 1
-        if g['audioBar'] not in truth.loose_octave_bars:
+        if g['audioBar'] not in truth.loose_octave_bars | truth.solo_bars:
             for m in ref.notes_through(t - MELODY_HOLD, t, 'melody'):
                 if m in midis:
                     mel['exact'] += 1
@@ -68,7 +68,7 @@ def main():
         real = ({x for x in midis if x % 12 in allowed} | ref.notes_within(*window, 'melody')
                 | ref.notes_within(*window, 'bass'))
         for m in midis:
-            if m % 12 not in allowed:
+            if m % 12 not in allowed and not ref.in_solo(t):
                 false_note[note_name(m)] += 1
                 why = next((f'harmonic {h}' for h, semis in HARMONICS if m - semis in real), None)
                 if why is None and any(abs(m - x) == 1 for x in real):

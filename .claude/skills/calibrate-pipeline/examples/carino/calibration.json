@@ -1,0 +1,9 @@
+{
+  "wav": "calibration/The Marias - Carino.mp3",
+  "pipeline": "constantQ",
+  "engine": {
+    "sampleRate": 8000,
+    "frameLength": 8192,
+    "hopSize": 64
+  }
+}

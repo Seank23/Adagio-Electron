@@ -1,0 +1,916 @@
+{
+ "title": "Cari\u00f1o (The Mar\u00edas), chords only, recorded bars 1-117 (0:00-4:06)",
+ "source": "calibration/The Marias - Carino - Chords.pdf (lead sheet, arr. Nery Quiroz C.), against calibration/The Marias - Carino.mp3",
+ "notes": [
+  "Chords only: no melody or bass, so the metric uses this file's weights (chord, harmony as chord-tone coverage, precision against chord tones, key).",
+  "The sheet's Csus9 is Bb/C (the user, 2026-12-04). The sheet's Ebma9/Ebma7/Fmi9/Cmi7/Gmi7/F#mi read as Ebmaj9/Ebmaj7/Fm9/Cm7/Gm7/F#m.",
+  "Form worked out from the recording's bass and chroma at a steady 114.0 bpm: intro 1-8, 9-16 twice, 17-58 as written, then 59-62 is three bars on its first pass (score 60-62), 63-66, 59-66 again, 67-74 twice (the first sparse, without bass), and the 67-74 cycle vamped five more times. The fade after recorded bar 117 is not scored.",
+  "Bar 58 (a rest bar in the sheet) carries Bb13 on. The F#m in bars 28/45/53/70/74 is on beat 2, where the bass moves from G to Gb.",
+  "Key credit as the key-only pass: G Minor 1 (G Phrygian's tonic), Eb Major and C Minor 0.5; a key whose modal name is G Phrygian (KeyDetector's DETECT_MODES) scores 1."
+ ],
+ "weights": {
+  "melody": 0.0,
+  "harmony": 0.25,
+  "precision": 0.15,
+  "chord": 0.5,
+  "key": 0.1
+ },
+ "beatsPerBar": 4,
+ "scale": "Eb Major",
+ "key": {
+  "G Minor": 1.0,
+  "G Phrygian": 1.0,
+  "Eb Major": 0.5,
+  "C Minor": 0.5
+ },
+ "form": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16,
+  17,
+  18,
+  19,
+  20,
+  21,
+  22,
+  23,
+  24,
+  25,
+  26,
+  27,
+  28,
+  29,
+  30,
+  31,
+  32,
+  33,
+  34,
+  35,
+  36,
+  37,
+  38,
+  39,
+  40,
+  41,
+  42,
+  43,
+  44,
+  45,
+  46,
+  47,
+  48,
+  49,
+  50,
+  51,
+  52,
+  53,
+  54,
+  55,
+  56,
+  57,
+  58,
+  60,
+  61,
+  62,
+  63,
+  64,
+  65,
+  66,
+  59,
+  60,
+  61,
+  62,
+  63,
+  64,
+  65,
+  66,
+  67,
+  68,
+  69,
+  70,
+  71,
+  72,
+  73,
+  74,
+  67,
+  68,
+  69,
+  70,
+  71,
+  72,
+  73,
+  74,
+  67,
+  68,
+  69,
+  70,
+  71,
+  72,
+  73,
+  74,
+  67,
+  68,
+  69,
+  70,
+  71,
+  72,
+  73,
+  74,
+  67,
+  68,
+  69,
+  70
+ ],
+ "bars": [
+  {
+   "bar": 1,
+   "chords": [
+    [
+     0,
+     "Bb/C"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 2,
+   "chords": [],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 3,
+   "chords": [
+    [
+     0,
+     "Bb/C"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 4,
+   "chords": [],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 5,
+   "chords": [
+    [
+     0,
+     "Ebmaj9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 6,
+   "chords": [],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 7,
+   "chords": [
+    [
+     0,
+     "Ebmaj9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 8,
+   "chords": [],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 9,
+   "chords": [
+    [
+     0,
+     "Bb/C"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 10,
+   "chords": [],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 11,
+   "chords": [
+    [
+     0,
+     "Bb/C"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 12,
+   "chords": [],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 13,
+   "chords": [
+    [
+     0,
+     "Ebmaj9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 14,
+   "chords": [],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 15,
+   "chords": [
+    [
+     0,
+     "Ebmaj9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 16,
+   "chords": [],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 17,
+   "chords": [
+    [
+     0,
+     "Cm7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 18,
+   "chords": [
+    [
+     0,
+     "Bb13"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 19,
+   "chords": [
+    [
+     0,
+     "Ebmaj7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 20,
+   "chords": [
+    [
+     0,
+     "G7(b9)"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 21,
+   "chords": [
+    [
+     0,
+     "Cm7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 22,
+   "chords": [
+    [
+     0,
+     "Bb13"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 23,
+   "chords": [
+    [
+     0,
+     "Ebmaj7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 24,
+   "chords": [
+    [
+     0,
+     "G7(b9)"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 25,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 26,
+   "chords": [
+    [
+     0,
+     "Ebmaj7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 27,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 28,
+   "chords": [
+    [
+     0,
+     "Gm7"
+    ],
+    [
+     2,
+     "F#m"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 29,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 30,
+   "chords": [
+    [
+     0,
+     "Ebmaj7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 31,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 32,
+   "chords": [
+    [
+     0,
+     "Ebmaj7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 33,
+   "chords": [
+    [
+     0,
+     "Ebmaj7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 34,
+   "chords": [
+    [
+     0,
+     "Cm7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 35,
+   "chords": [
+    [
+     0,
+     "Bb13"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 36,
+   "chords": [
+    [
+     0,
+     "Ebmaj7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 37,
+   "chords": [
+    [
+     0,
+     "G7(b9)"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 38,
+   "chords": [
+    [
+     0,
+     "Cm7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 39,
+   "chords": [
+    [
+     0,
+     "Bb13"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 40,
+   "chords": [
+    [
+     0,
+     "Ebmaj7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 41,
+   "chords": [
+    [
+     0,
+     "G7(b9)"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 42,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 43,
+   "chords": [
+    [
+     0,
+     "Ebmaj7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 44,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 45,
+   "chords": [
+    [
+     0,
+     "Gm7"
+    ],
+    [
+     2,
+     "F#m"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 46,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 47,
+   "chords": [
+    [
+     0,
+     "Ebmaj7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 48,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 49,
+   "chords": [
+    [
+     0,
+     "Ebmaj7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 50,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 51,
+   "chords": [
+    [
+     0,
+     "Ebmaj7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 52,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 53,
+   "chords": [
+    [
+     0,
+     "Gm7"
+    ],
+    [
+     2,
+     "F#m"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 54,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 55,
+   "chords": [
+    [
+     0,
+     "Ebmaj7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 56,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 57,
+   "chords": [
+    [
+     0,
+     "Bb13"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 58,
+   "chords": [],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 59,
+   "chords": [
+    [
+     0,
+     "Bb/C"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 60,
+   "chords": [],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 61,
+   "chords": [
+    [
+     0,
+     "Bb/C"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 62,
+   "chords": [],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 63,
+   "chords": [
+    [
+     0,
+     "Ebmaj9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 64,
+   "chords": [],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 65,
+   "chords": [
+    [
+     0,
+     "Ebmaj9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 66,
+   "chords": [],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 67,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 68,
+   "chords": [
+    [
+     0,
+     "Ebmaj7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 69,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 70,
+   "chords": [
+    [
+     0,
+     "Gm7"
+    ],
+    [
+     2,
+     "F#m"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 71,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 72,
+   "chords": [
+    [
+     0,
+     "Ebmaj7"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 73,
+   "chords": [
+    [
+     0,
+     "Fm9"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  },
+  {
+   "bar": 74,
+   "chords": [
+    [
+     0,
+     "Gm7"
+    ],
+    [
+     2,
+     "F#m"
+    ]
+   ],
+   "melody": [],
+   "bass": []
+  }
+ ]
+}
