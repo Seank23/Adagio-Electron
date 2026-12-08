@@ -157,6 +157,32 @@ namespace Adagio
 			return (float)std::exp(logSum / (double)data.size());
 		}
 
+		static std::pair<int, int> FindSpectrumHill(const kfr::univector<float>& spectrum, int peakBin)
+		{
+			int lower = peakBin;
+			while (lower > 0 && spectrum[lower - 1] < spectrum[lower])
+				lower--;
+			int upper = peakBin;
+			while (upper < (int)spectrum.size() - 1 && spectrum[upper + 1] <= spectrum[upper])
+				upper++;
+			return { lower, upper };
+		}
+
+		static float GetHillBase(const kfr::univector<float>& spectrum, const std::pair<int, int>& hill, int bin)
+		{
+			return spectrum[hill.first] + (spectrum[hill.second] - spectrum[hill.first]) * (bin - hill.first) / (hill.second - hill.first);
+		}
+
+		static void AttenuateHill(kfr::univector<float>& spectrum, const std::pair<int, int>& hill, float gain)
+		{
+			for (int bin = hill.first; bin <= hill.second; bin++)
+			{
+				const float base = GetHillBase(spectrum, hill, bin);
+				if (spectrum[bin] > base)
+					spectrum[bin] = base + gain * (spectrum[bin] - base);
+			}
+		}
+
 	private:
 		static float ParabolicInterpolation(int bin, float alpha, float beta, float gamma)
 		{

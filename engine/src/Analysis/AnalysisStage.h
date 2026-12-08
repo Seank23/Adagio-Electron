@@ -42,6 +42,8 @@ namespace Adagio
 		const nlohmann::json& GetSettingsSchema() const { return m_SettingsDefinition; }
 		const std::string& GetName() const { return m_Name; }
 
+		virtual bool NeedsFundamentalMap() const { return false; }
+
 	protected:
 		virtual nlohmann::json BuildSettingsSchema() const { return nlohmann::json::object(); }
 		virtual nlohmann::json GetDefaultValues() const { return nlohmann::json::object(); }

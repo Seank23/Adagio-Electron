@@ -3,6 +3,8 @@
 
 namespace Adagio
 {
+	class FundamentalMap;
+
 	struct AudioFrame
 	{
 		uint64_t StartSample = 0;
@@ -11,5 +13,6 @@ namespace Adagio
 		double Timestamp = 0.0;
 		double DeltaTime = 0.0;
 		kfr::univector<float> Samples;
+		const FundamentalMap* FundamentalMap = nullptr;
 	};
 }

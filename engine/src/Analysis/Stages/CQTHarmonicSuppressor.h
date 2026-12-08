@@ -17,7 +17,6 @@ namespace Adagio
 		float ROOT_DB = 12.0f;
 		std::string SUPPRESS_OCTAVES = "No";
 
-
 		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(CQTHarmonicSuppressorSettings, HARMONICS, MATCH_CENTS, ROLLOFF_DB, KEEP_DB, STRENGTH, ROOT_DB, SUPPRESS_OCTAVES)
 	};
 
@@ -152,25 +151,13 @@ namespace Adagio
 
 		void Attenuate(kfr::univector<float>& spectrum, int localMaxBin, float residual)
 		{
-			int lower = localMaxBin;
-			while (lower > 0 && spectrum[lower - 1] < spectrum[lower])
-				lower--;
-			int upper = localMaxBin;
-			while (upper < (int)spectrum.size() - 1 && spectrum[upper + 1] <= spectrum[upper])
-				upper++;
+			std::pair<int, int> hill = AnalysisUtils::FindSpectrumHill(spectrum, localMaxBin);
+			float hillBase = AnalysisUtils::GetHillBase(spectrum, hill, localMaxBin);
 
-			auto base = [&spectrum, lower, upper](int bin)
-				{
-					return spectrum[lower] + (spectrum[upper] - spectrum[lower]) * (bin - lower) / (upper - lower);
-				};
-			float gain = std::clamp((residual - base(localMaxBin)) / (spectrum[localMaxBin] - base(localMaxBin)), 0.0f, 1.0f);
+			float gain = std::clamp((residual - hillBase) / (spectrum[localMaxBin] - hillBase), 0.0f, 1.0f);
 			float gainStrength = 1.0f - m_Settings.STRENGTH * (1.0f - gain);
 
-			for (int i = lower + 1; i < upper; i++)
-			{
-				if (spectrum[i] > base(i))
-					spectrum[i] = base(i) + gainStrength * (spectrum[i] - base(i));
-			}
+			AnalysisUtils::AttenuateHill(spectrum, hill, gainStrength);
 		}
 	};
 }
