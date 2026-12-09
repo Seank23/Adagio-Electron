@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <span>
+#include <exception>
+#include <iostream>
 
 namespace Adagio
 {
@@ -56,6 +58,32 @@ namespace Adagio
 
 		for (int chunk = 0; chunk < m_NumChunks; chunk++)
 			m_ChunkReady[chunk].store(true, std::memory_order_release);
+	}
+
+	void FundamentalMap::StartAsync(std::vector<float> samples)
+	{
+		Prepare(std::move(samples));
+
+		m_Builder = std::jthread([this](std::stop_token stopToken)
+			{
+				try
+				{
+					BuildInBackground(stopToken);
+				}
+				catch (const std::exception& error)
+				{
+					std::cerr << "Couldn't build the neural suppressor's map: " << error.what() << "\n" << std::flush;
+				}
+				ReleaseUnfinishedChunks();
+			});
+	}
+
+	void FundamentalMap::WaitFor(double seconds) const
+	{
+		if (m_NumFrames == 0)
+			return;
+
+		m_ChunkReady[FrameAt(seconds) / CHUNK_FRAMES].wait(false, std::memory_order_acquire);
 	}
 
 	bool FundamentalMap::Covers(double seconds) const
@@ -129,6 +157,69 @@ namespace Adagio
 
 		m_ChunkReady[chunk].store(true, std::memory_order_release);
 		m_ChunkReady[chunk].notify_all();
+	}
+
+	void FundamentalMap::BuildInBackground(std::stop_token stopToken)
+	{
+		const int numWorkers = std::clamp((int)std::thread::hardware_concurrency() / 2, 1, 4);
+		std::atomic<bool> failed{ false };
+
+		auto runOnWorkers = [&](int itemCount, const auto& work)
+			{
+				std::atomic<int> nextItem{ 0 };
+				std::vector<std::jthread> workers;
+
+				for (int worker = 0; worker < numWorkers; worker++)
+				{
+					workers.emplace_back([&, worker]()
+						{
+							try
+							{
+								for (int item = nextItem++; item < itemCount; item = nextItem++)
+								{
+									if (stopToken.stop_requested() || failed)
+										return;
+									work(worker, item);
+								}
+							}
+							catch (const std::exception& error)
+							{
+								failed = true;
+								std::cerr << "Couldn't build the neural suppressor's map: " << error.what() << "\n" << std::flush;
+							}
+						});
+				}
+			};
+
+		constexpr int BLOCK_FRAMES = 64;
+		std::vector<CQTProcessor> processors(numWorkers, MakeCqt());
+		const int numBlocks = (m_NumFrames + BLOCK_FRAMES - 1) / BLOCK_FRAMES;
+
+		runOnWorkers(numBlocks, [&](int worker, int block)
+			{
+				ComputeSpectra(block * BLOCK_FRAMES, std::min(m_NumFrames, (block + 1) * BLOCK_FRAMES), processors[worker]);
+			});
+		if (failed || stopToken.stop_requested())
+			return;
+
+		m_Levels = HarmonicNN::LoudnessLevels(m_LoudestBinDb);
+
+		runOnWorkers(m_NumChunks, [&](int, int chunk) { ComputeChunk(chunk); });
+	}
+
+	void FundamentalMap::ReleaseUnfinishedChunks()
+	{
+		for (int chunk = 0; chunk < m_NumChunks; chunk++)
+		{
+			if (m_ChunkReady[chunk].load(std::memory_order_acquire))
+				continue;
+
+			const int firstFrame = chunk * CHUNK_FRAMES;
+			const int frameCount = std::min(CHUNK_FRAMES, m_NumFrames - firstFrame);
+			std::fill_n(m_FundementalPresence.begin() + (size_t)firstFrame * HarmonicNN::NUM_BINS, (size_t)frameCount * HarmonicNN::NUM_BINS, (uint8_t)255);
+			m_ChunkReady[chunk].store(true, std::memory_order_release);
+			m_ChunkReady[chunk].notify_all();
+		}
 	}
 
 	int FundamentalMap::FrameAt(double seconds) const

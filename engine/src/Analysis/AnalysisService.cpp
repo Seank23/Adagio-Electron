@@ -75,7 +75,7 @@ namespace Adagio
 
 		m_FundamentalMap = std::make_unique<FundamentalMap>();
 		const kfr::univector<float> samples = Preprocess(*m_AudioSource, (float)FundamentalMap::SAMPLE_RATE);
-		m_FundamentalMap->Build(std::vector<float>(samples.begin(), samples.end()));
+		m_FundamentalMap->StartAsync(std::vector<float>(samples.begin(), samples.end()));
 	}
 
 	std::unique_ptr<AnalysisPipeline> AnalysisService::BuildPipeline(const PipelineDefinition& definition, std::vector<std::string>& outWarnings)
@@ -271,6 +271,11 @@ namespace Adagio
 
 	void AnalysisService::PublishCurrentFrame()
 	{
+		const double playhead = EstimatePlayhead();
+
+		if (m_FundamentalMap && m_Pipeline->NeedsFundamentalMap())
+			m_FundamentalMap->WaitFor(playhead);
+
 		// An on-demand frame covers no playback, but weighting it by zero would leave the key blank after a paused seek.
 		std::unique_ptr<AnalysisResult> result = ProcessFrameAt(EstimatePlayhead(), m_Params.HopSize / (double)m_Params.SampleRate);
 		PublishSpectrum(*result);

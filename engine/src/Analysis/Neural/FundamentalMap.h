@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
+#include <stop_token>
+#include <thread>
 
 namespace Adagio
 {
@@ -21,6 +23,9 @@ namespace Adagio
 		void Build(std::vector<float> samples);
 		void BuildUniform(double seconds, float presence);
 
+		void StartAsync(std::vector<float> samples);
+		void WaitFor(double seconds) const;
+
 		bool Covers(double seconds) const;
 		float At(double seconds, float hz) const;
 
@@ -28,6 +33,9 @@ namespace Adagio
 		void Prepare(std::vector<float> samples);
 		void ComputeSpectra(int startFrame, int endFrame, CQTProcessor& processor);
 		void ComputeChunk(int chunk);
+		void BuildInBackground(std::stop_token stoptoken);
+		void ReleaseUnfinishedChunks();
+
 		int FrameAt(double seconds) const;
 
 		const LogFrequencyAxis m_FreqAxis{ 55.0f, 36 };
@@ -36,5 +44,7 @@ namespace Adagio
 		std::vector<float> m_SpectrumDb, m_LoudestBinDb, m_Levels;
 		std::vector<uint8_t> m_FundementalPresence;
 		std::unique_ptr<std::atomic<bool>[]> m_ChunkReady;
+
+		std::jthread m_Builder;
 	};
 }

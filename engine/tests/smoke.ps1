@@ -521,7 +521,7 @@ try {
         $schema = (Invoke-EngineCommand -Cmd 'getAnalysisSchema').value
         if ($schema.activePipeline -ne 'constantQ') { throw "expected constantQ in force, got '$($schema.activePipeline)'" }
         $ids = @($schema.pipelines | ForEach-Object { $_.id }) -join ','
-        if ($ids -ne 'constantQ,hps') { throw "expected constantQ,hps, got $ids" }
+        if ($ids -ne 'constantQ,constantQLearned,hps') { throw "expected constantQ,constantQLearned,hps, got $ids" }
         if ($schema.stages.Count -ne 8) { throw "expected 8 stages, got $($schema.stages.Count)" }
     }
 
@@ -672,6 +672,16 @@ try {
         Test-Case 'load while a file is loaded' {
             $status = Invoke-Commands @(@('load', $tonePath), @('load', $tonePath))
             if ($status.state -ne 'ready') { throw "expected ready, got $($status.state)" }
+        }
+
+        Test-Case 'with the learned pipeline active, a load cleared at once and two loads in a row leave the engine working' {
+            $previous = (Invoke-EngineCommand -Cmd 'getAnalysisSchema').value.activePipeline
+            $reply = Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments 'constantQLearned'
+            if (-not $reply.ok) { throw "switch refused: $($reply.error)" }
+            Invoke-Commands @(@('load', $tonePath), 'clear') | Out-Null
+            $status = Invoke-Commands @(@('load', $tonePath), @('load', $tonePath))
+            if ($status.state -ne 'ready') { throw "expected ready, got $($status.state)" }
+            Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments $previous | Out-Null
         }
 
         Write-Host "`nPlayback (X4, T1, T7, T11)"
@@ -872,6 +882,24 @@ try {
             if ($status.state -ne 'playing') { throw "expected playing, got $($status.state)" }
             # 31.25 a second, so about 15 in half a second.
             if ($script:Socket.AnalysisEvents -lt 10) { throw "expected analysis events on the new pipeline, got $($script:Socket.AnalysisEvents)" }
+            $reply = Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments 'hps'
+            if (-not $reply.ok) { throw "switch back refused: $($reply.error)" }
+        }
+
+        Test-Case 'a switch to the learned pipeline while playing answers at once and keeps the audio going' {
+            $underrunsBefore = (Get-Status).underrunCount
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $reply = Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments 'constantQLearned'
+            $timer.Stop()
+            if (-not $reply.ok) { throw "switch refused: $($reply.error)" }
+            # The map builds in the background; only resampling to 8 kHz happens before the reply.
+            if ($timer.ElapsedMilliseconds -gt 1000) { throw "the switch took $($timer.ElapsedMilliseconds) ms" }
+            $script:Socket.ResetCounts()
+            Start-Sleep -Milliseconds 500
+            $status = Get-Status
+            if ($status.state -ne 'playing') { throw "expected playing, got $($status.state)" }
+            if ($script:Socket.AnalysisEvents -lt 10) { throw "expected analysis events, got $($script:Socket.AnalysisEvents)" }
+            if ($status.underrunCount -gt $underrunsBefore) { throw "underruns rose from $underrunsBefore to $($status.underrunCount)" }
             $reply = Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments 'hps'
             if (-not $reply.ok) { throw "switch back refused: $($reply.error)" }
         }
