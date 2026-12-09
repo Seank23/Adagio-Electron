@@ -9,6 +9,7 @@
 #include "../Core/MessageQueue.h"
 #include "../IO/AudioData.h"
 #include "../IO/PlaybackService.h"
+#include "Neural/FundamentalMap.h"
 
 #include <kfr/dsp.hpp>
 #include <nlohmann/json.hpp>
@@ -38,7 +39,10 @@ namespace Adagio
 		m_Playback = playback;
 		m_Params = params;
 		m_AudioSource = m_Feeder->GetAudioSource();
+		m_FundamentalMap.reset();
+
 		LoadAnalysisBuffer();
+		BuildFundamentalMap();
 	}
 
 	void AnalysisService::SetParams(const AnalysisParams& params)
@@ -62,6 +66,16 @@ namespace Adagio
 		const kfr::univector<float> preprocessed = Preprocess(*m_AudioSource, m_Params.SampleRate);
 		m_AnalysisBuffer = std::make_unique<RingBuffer<float>>(preprocessed.size());
 		m_AnalysisBuffer->Write(preprocessed.data(), preprocessed.size());
+	}
+
+	void AnalysisService::BuildFundamentalMap()
+	{
+		if (m_FundamentalMap || !m_AudioSource || !m_Pipeline->NeedsFundamentalMap())
+			return;
+
+		m_FundamentalMap = std::make_unique<FundamentalMap>();
+		const kfr::univector<float> samples = Preprocess(*m_AudioSource, (float)FundamentalMap::SAMPLE_RATE);
+		m_FundamentalMap->Build(std::vector<float>(samples.begin(), samples.end()));
 	}
 
 	std::unique_ptr<AnalysisPipeline> AnalysisService::BuildPipeline(const PipelineDefinition& definition, std::vector<std::string>& outWarnings)
@@ -110,6 +124,7 @@ namespace Adagio
 		}
 
 		ClearTrackers();
+		BuildFundamentalMap();
 		if (wasRunning)
 			StartAnalysis();
 	}
@@ -137,6 +152,7 @@ namespace Adagio
 	void AnalysisService::Reset()
 	{
 		StopAnalysis();
+		m_FundamentalMap.reset();
 		m_Feeder.reset();
 		m_Playback = nullptr;
 		m_Params = AnalysisParams{};
@@ -311,6 +327,7 @@ namespace Adagio
 		frame.Timestamp = sourceSeconds;
 		frame.DeltaTime = deltaTime;
 		frame.Samples = samples;
+		frame.FundamentalMap = m_FundamentalMap.get();
 		return m_Pipeline->ProcessFrame(frame);
 	}
 

@@ -15,25 +15,26 @@ namespace Adagio
 		float MASK_HIGH = 0.3f;
 		int MATCH_CENTS = 30;
 		float ROOT_DB = 12.0f;
+		int HARMONICS = 7;
+		std::string SUPPRESS_OCTAVES = "No";
 
-		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NeuralHarmonicSuppressorSettings, STRENGTH, MASK_LOW, MASK_HIGH, MATCH_CENTS, ROOT_DB)
+		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NeuralHarmonicSuppressorSettings, STRENGTH, MASK_LOW, MASK_HIGH, MATCH_CENTS, ROOT_DB, HARMONICS, SUPPRESS_OCTAVES)
 	};
 
 	class NeuralHarmonicSuppressor : public ConfigurableStage<NeuralHarmonicSuppressorSettings>
 	{
-	private:
-		static constexpr std::array<int, 4> HARMONICS = { 3, 5, 6, 7 };
-
 	public:
 		static constexpr std::string_view Name = "NeuralHarmonicSuppressor";
 		std::string_view GetStageName() const override { return Name; }
+
+		bool NeedsFundamentalMap() const override { return true; }
 
 		virtual void Execute(AnalysisContext* context) override
 		{
 			const FundamentalMap* fundamentalMap = context->Frame.FundamentalMap;
 			const double time = context->Frame.Timestamp;
 
-			if (fundamentalMap == nullptr || m_Settings.STRENGTH <= 0.0f || !context->FreqAxis || !context->FreqAxis->IsLog())
+			if (fundamentalMap == nullptr || m_Settings.STRENGTH <= 0.0f || !context->FreqAxis || !context->FreqAxis->IsLog() || !fundamentalMap->Covers(time))
 				return;
 
 			const kfr::univector<float>& originalSpectrum = context->Magnitudes;
@@ -46,11 +47,11 @@ namespace Adagio
 
 			for (int bin = 0; bin < (int)suppressedSpectrum.size(); bin++)
 			{
-				if (AnalysisUtils::IsLocalMax(suppressedSpectrum, bin))
+				if (!AnalysisUtils::IsLocalMax(suppressedSpectrum, bin))
 					continue;
 
 				const float peakFreq = axis.BinToHz(AnalysisUtils::ParabolicInterpolation(suppressedSpectrum, bin));
-				if (!HasRootBelow(axis, suppressedSpectrum, rootFloor, peakFreq))
+				if (!HasRootBelow(axis, originalSpectrum, rootFloor, peakFreq))
 					continue;
 
 				const float fundamentalPresence = fundamentalMap->At(time, axis.BinToHz((float)bin));
@@ -104,19 +105,53 @@ namespace Adagio
 					"unit": "dB",
 					"min": 0.0,
 					"max": 40.0
+				},
+				"HARMONICS": {
+					"name": "Number of Harmonics",
+					"type": "int",
+					"min": 0,
+					"max": 11
+				},
+				"SUPPRESS_OCTAVES": {
+					"name": "Suppress Octaves",
+					"type": "enum",
+					"options": ["Yes", "No"]
 				}
 			})");
 		}
 
 	private:
-		bool HasRootBelow(FrequencyAxis axis, kfr::univector<float>& spectrum, float rootFloor, float peakFreq)
+		bool HasRootBelow(const FrequencyAxis& axis, const kfr::univector<float>& spectrum, float rootFloor, float peakFreq) const
 		{
+			const float tolerance = std::pow(2.0f, (float)m_Settings.MATCH_CENTS / 1200.0f);
+			for (int harmonic = 2; harmonic <= m_Settings.HARMONICS + 1; harmonic++)
+			{
+				const bool isOctave = (harmonic & (harmonic - 1)) == 0;
+				if (isOctave && m_Settings.SUPPRESS_OCTAVES == "No")
+					continue;
 
+				const float rootFreq = peakFreq / harmonic;
+				const int lowestBin = std::max(1, (int)std::floor(axis.HzToFractionalBin(rootFreq / tolerance)));
+				const int highestBin = std::min((int)spectrum.size() - 2, (int)std::ceil(axis.HzToFractionalBin(rootFreq * tolerance)));
+
+				for (int bin = lowestBin; bin <= highestBin; bin++)
+				{
+					if (!AnalysisUtils::IsLocalMax(spectrum, bin) || spectrum[bin] < rootFloor)
+						continue;
+
+					const float candidateFreq = axis.BinToHz(AnalysisUtils::ParabolicInterpolation(spectrum, bin));
+					if (std::abs(1200.0f * std::log2(candidateFreq / rootFreq)) <= m_Settings.MATCH_CENTS)
+						return true;
+				}
+			}
+			return false;
 		}
 
-		float KeepFraction(float value)
+		float KeepFraction(float value) const
 		{
-
+			if (m_Settings.MASK_HIGH <= m_Settings.MASK_LOW)
+				return value >= m_Settings.MASK_LOW ? 1.0f : 0.0f;
+			return std::clamp((value - m_Settings.MASK_LOW) / (m_Settings.MASK_HIGH - m_Settings.MASK_LOW), 0.0f, 1.0f);
 		}
 	};
 }

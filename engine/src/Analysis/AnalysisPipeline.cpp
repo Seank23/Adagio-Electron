@@ -76,6 +76,11 @@ namespace Adagio
 		return std::move(result);
 	}
 
+	bool AnalysisPipeline::NeedsFundamentalMap() const
+	{
+		return std::ranges::any_of(m_Stages, [](const std::unique_ptr<AnalysisStage>& stage) { return stage->NeedsFundamentalMap(); });
+	}
+
 	void AnalysisPipeline::ResetPersistentData()
 	{
 		*m_PersistentData = PersistentData();

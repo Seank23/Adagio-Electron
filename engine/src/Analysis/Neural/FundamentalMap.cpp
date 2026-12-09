@@ -49,10 +49,10 @@ namespace Adagio
 			ComputeChunk(chunk);
 	}
 
-	void FundamentalMap::BuildUniform(double seconds, float presense)
+	void FundamentalMap::BuildUniform(double seconds, float presence)
 	{
 		Prepare(std::vector<float>((size_t)(seconds * SAMPLE_RATE), 0.0f));
-		std::fill(m_FundementalPresense.begin(), m_FundementalPresense.end(), ToByte(presense));
+		std::fill(m_FundementalPresence.begin(), m_FundementalPresence.end(), ToByte(presence));
 
 		for (int chunk = 0; chunk < m_NumChunks; chunk++)
 			m_ChunkReady[chunk].store(true, std::memory_order_release);
@@ -73,12 +73,12 @@ namespace Adagio
 		if (centreBin < 0 || centreBin >= HarmonicNN::NUM_BINS)
 			return 1.0f;
 
-		const uint8_t* framePresense = m_FundementalPresense.data() + (size_t)FrameAt(seconds) * HarmonicNN::NUM_BINS;
+		const uint8_t* framePresence = m_FundementalPresence.data() + (size_t)FrameAt(seconds) * HarmonicNN::NUM_BINS;
 		uint8_t largest = 0;
 		for (int bin = std::max(0, centreBin - 1); bin <= std::min(HarmonicNN::NUM_BINS - 1, centreBin + 1); bin++)
-			largest = std::max(largest, framePresense[bin]);
+			largest = std::max(largest, framePresence[bin]);
 
-		return largest /= 255.0f;
+		return largest / 255.0f;
 	}
 
 	void FundamentalMap::Prepare(std::vector<float> samples)
@@ -88,7 +88,7 @@ namespace Adagio
 		m_NumChunks = (m_NumFrames + CHUNK_FRAMES - 1) / CHUNK_FRAMES;
 		m_SpectrumDb.assign((size_t)m_NumFrames * HarmonicNN::NUM_BINS, 0.0f);
 		m_LoudestBinDb.assign(m_NumFrames, 0.0f);
-		m_FundementalPresense.assign((size_t)m_NumFrames * HarmonicNN::NUM_BINS, 255);
+		m_FundementalPresence.assign((size_t)m_NumFrames * HarmonicNN::NUM_BINS, 255);
 		m_ChunkReady = std::make_unique<std::atomic<bool>[]>(m_NumChunks);
 	}
 
@@ -104,6 +104,7 @@ namespace Adagio
 			const size_t startSample = (size_t)std::max(0, frame * HOP_SIZE - FRAME_LENGTH / 2);
 			const size_t available = startSample < m_Samples.size() ? std::min((size_t)FRAME_LENGTH, m_Samples.size() - startSample) : 0;
 
+			std::fill(context.Samples.begin(), context.Samples.end(), 0.0f);
 			if (available > 0)
 				std::copy_n(m_Samples.begin() + startSample, available, context.Samples.begin());
 
@@ -118,13 +119,13 @@ namespace Adagio
 	{
 		const int startFrame = chunk * CHUNK_FRAMES;
 		const int frameCount = std::min(CHUNK_FRAMES, m_NumFrames - startFrame);
-		std::vector<float> presense((size_t)frameCount * HarmonicNN::NUM_BINS);
+		std::vector<float> presence((size_t)frameCount * HarmonicNN::NUM_BINS);
 
-		SharedNeuralNet().Run(m_SpectrumDb, m_Levels, startFrame, frameCount, presense);
+		SharedNeuralNet().Run(m_SpectrumDb, m_Levels, startFrame, frameCount, presence);
 
-		uint8_t* destination = m_FundementalPresense.data() + (size_t)startFrame * HarmonicNN::NUM_BINS;
-		for (size_t i = 0; i < presense.size(); i++)
-			destination[i] = ToByte(presense[i]);
+		uint8_t* destination = m_FundementalPresence.data() + (size_t)startFrame * HarmonicNN::NUM_BINS;
+		for (size_t i = 0; i < presence.size(); i++)
+			destination[i] = ToByte(presence[i]);
 
 		m_ChunkReady[chunk].store(true, std::memory_order_release);
 		m_ChunkReady[chunk].notify_all();

@@ -19,7 +19,7 @@ namespace Adagio
 		static constexpr int CHUNK_FRAMES = 128;      // frames the network runs on at once: about 4 s
 
 		void Build(std::vector<float> samples);
-		void BuildUniform(double seconds, float presense);
+		void BuildUniform(double seconds, float presence);
 
 		bool Covers(double seconds) const;
 		float At(double seconds, float hz) const;
@@ -34,7 +34,7 @@ namespace Adagio
 		std::vector<float> m_Samples;
 		int m_NumFrames = 0, m_NumChunks = 0;
 		std::vector<float> m_SpectrumDb, m_LoudestBinDb, m_Levels;
-		std::vector<uint8_t> m_FundementalPresense;
+		std::vector<uint8_t> m_FundementalPresence;
 		std::unique_ptr<std::atomic<bool>[]> m_ChunkReady;
 	};
 }
