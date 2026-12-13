@@ -13,7 +13,11 @@ which of those values carried over to a second track; read both before planning 
 the helpers for that (`scripts/multitrack/`). It also covers partialTracking, which scored lowest of the three and was
 removed on 2026-12-01. `references/case-defaults-2026-12-01.md` scores the defaults the user chose that day for a wider
 range of tracks (constantQ the default, at 0.846 against its calibrated 0.870 here), and in its last section the 9 dB
-rolloff and KeyDetector chord roots of 2026-12-04 (0.847): start a new run from those numbers.
+rolloff and KeyDetector chord roots of 2026-12-04 (0.847), then the Hann CQT window (0.844): start a new run from those numbers.
+`references/case-recalibration-2026-12-10.md` recalibrates constantQ on all four tracks under the F1 metric of
+2026-12-10 (0.725 → 0.753 mean, 7-9 notes a frame): start a new run on that metric from there.
+`references/case-carino-key.md` covers a track with no transcription: *Cariño*, a modal recording (G Phrygian), with
+the key scored alone and KeyDetector replayed exactly offline (2026-12-04).
 
 `$SKILL` below is this skill's directory, and `$W` is the workspace for one track.
 
@@ -46,8 +50,9 @@ $W/runs/              log.jsonl, NNN.json frames, the engine's scratch pipelines
 Every script takes `--work $W`; file arguments are resolved against the workspace. A relative `wav` is tried against
 the workspace, then the repo root. The engine runs with `--pipelines=$W/runs/pipelines.json`, so the user's own
 `%APPDATA%\Adagio\pipelines.json` is never touched. To rerun a track, copy its `$SKILL/examples/<track>/*` into `$W`:
-`how-deep-is-your-love` (needs `HowDeepIsYourLove_Analysis.wav` in the repo root) or `take-on-me`
-(`TakeOnMe_Analysis.wav`).
+`how-deep-is-your-love` (needs `HowDeepIsYourLove_Analysis.wav` in the repo's `calibration/` folder) or `take-on-me`
+(`calibration/TakeOnMe_Analysis.wav`),
+or `its-too-late` (`calibration/ItsTooLate_Analysis.wav`, the MP3 decoded to WAV; A4 437, key scored by section; engine baseline 0.808).
 
 The scratchpad can be cleared, and this skill is committed in the repo, so what must survive goes back into the skill:
 
@@ -88,7 +93,7 @@ Run the pipeline's defaults twice, with A4 440 and with the estimate:
 
 ```
 echo '[{"name": "defaults"}, {"name": "defaults + A4 441", "a4": 441}]' > $W/b01.json
-$PY $SKILL/scripts/iterate.py b01.json --work $W        (run in the background: ~1.75 x track length per config)
+$PY $SKILL/scripts/iterate.py b01.json --work $W        (run in the background: ~⅓ × track length per config, plus scoring)
 ```
 
 `$PY $SKILL/scripts/metric.py runs/001.json --work $W` gives the per-bar breakdown, and `diagnose.py` explains it (step 7).
@@ -137,7 +142,7 @@ with `MIN_SNR_DB` set. Compare it with the stage off (`STRENGTH` 0) at the same 
 **When the user wants fewer notes per frame** (the best constantQ runs report ~15 against the score's 5-6), every cut
 trades melody for precision. On the first track the cheapest were PeakExtractor's neighbour gate (`NEIGHBOUR_SPAN` 2,
 `NEIGHBOUR_DB` 10-15: it takes the leakage beside strong notes) and `MIN_PROMINENCE` ~1, then `MIN_SNR_DB`. `MAX_PEAKS`
-and `SCORE_THRESHOLD` cost most, as they drop the vocal's low-scoring peaks first. 14.8 → 11.8 notes cost 0.008.
+and `SCORE_THRESHOLD` cost most, as they drop the vocal's low-scoring peaks first. 14.8 → 11.8 notes cost 0.008 on the metric before 2026-12-10, which rewarded density; on the current one such a cut costs less, and below ~7 notes a frame it starts to cost again.
 
 **After adding a stage that drops notes later in the pipeline** (constantQ's `KeyGate`), sweep it first, then loosen
 peak picking again: it frees note budget. On both tracks the gate was worth +0.014, and `MIN_PROMINENCE` 0.9, which
@@ -214,15 +219,23 @@ Give the full paths of the log, the frames and the final config.
 - **"Ping timeout" looks like a corrupt message.** The engine pings every second and drops a client that hasn't read for
   about a second (close code 1011). Scoring between runs does exactly that. `iterate.py` reconnects before every run, and
   `adagio.py` turns a close frame into a `ConnectionError`; it is not an engine bug.
-- **stepFrame batch size**: 64 per round trip. 128 dropped connections with dense output; 16 was mostly waiting.
-  `iterate.py` retries a dropped run three times on a fresh engine. At ~15 notes a frame the timeouts came every other
-  run. 32 a round trip stopped them but doubled the run time (~205 s), so keep 64 and let the retries run. The last
-  retry now uses 32, and a config that fails all three is skipped with a message instead of stopping the batch. Dense
-  runs (12–16 notes a frame) still failed three times now and then: rerun a skipped config on its own, between batches.
+- **Runs used to be slow and to drop (fixed 2026-12-05).** Two causes, both in the client. Without the optional
+  `wsaccel` package, websocket-client validated every text frame's UTF-8 in pure Python (~5 ms for a 60 KB event,
+  ten times the `json.loads`), so the client fell behind real time and, late in a long track, more than a second
+  behind the engine's ping. `adagio.py` now connects with `skip_utf8_validation=True`. And stepFrames went out in
+  rounds of 64: a late analysis event (up to ~95 KB, mostly `keyHistogram`) doesn't fit the engine's socket buffer in
+  one write, IXWebSocket leaves the rest to its connection thread, and that wake-up is sometimes missed, so the last
+  event of a round waited for the 1 s poll timeout (half the rounds stalled ~0.8 s). `step_all` now keeps 64 in flight,
+  sending one as each reply returns, so another send always flushes the tail. Cariño (4:19) went from 23–28 minutes
+  at 16 a round trip to 104 s, and Take On Me from ~120 s to 24 s, with no drops. `iterate.py` still retries a dropped
+  run on a fresh engine and skips a config that fails three times; `ADAGIO_STEP_BATCH` sets the window.
 - **`restorePipelineDefaults` resets A4 too**, so `apply()` sets A4 last, and every config that wants it must carry it.
 - **Label-stage sweeps don't change the note columns.** If they do, something else changed.
-- **The total can be gamed by reporting more notes.** Watch n/f and F1 (`references/metric.md`). Say in the report what
-  the best run reports against the score's note count, and offer a cleaner alternative if one is close.
+- **Notes per frame are not a goal.** Since 2026-12-10 the notes component is an F1 against an octave-aware precision
+  (another octave of a matched pitch class earns half), so extra notes pay only if they are mostly real, and past
+  ~7-9 a frame they cost a little (`references/metric.md`); before it, reporting more always paid.
+  Scores from before that date don't compare with later ones: `rescore.py` an old campaign before comparing. Say in
+  the report what the best run reports against the score's note count.
 - **Song-specific settings**: `MAX_FREQ` follows the melody's range and `ERROR_THRESHOLD` the singer's vibrato. Before
   making one track's values defaults, say which ones another track would most likely move, and offer to check a
   second track.
@@ -230,7 +243,12 @@ Give the full paths of the log, the frames and the final config.
   ~1.6 MB/s. Mention it when recommending one.
 - **Windows console**: the scripts force UTF-8 stdout for flats and the cents sign; a script of your own needs
   `PYTHONIOENCODING=utf-8`.
-- **Runs are slow** (~1.75 × the track's length at hop 64). Budget the cap accordingly, run batches in the background,
+- **A chord chart alone** (no melody or bass): give `truth.json` a `weights` map (Cariño's: notes 0.4, chord 0.5,
+  key 0.1; recall is then harmony alone) and say so, since its totals don't compare with other tracks'. `grid.py` needs a bass line:
+  without one, place the bars from a steady tempo and check the offset against the chart's chords (`references/case-carino-key.md`).
+- **Modes**: frames record the key's `modal` name, and the key column credits it if `truth.json`'s `key` lists it
+  (`"G Phrygian": 1.0`).
+- **Runs take time** (~⅓ of the track's length at hop 64, plus scoring). Budget the cap accordingly, run batches in the background,
   and do the transcription and diagnosis while they run.
 
 ## Scripts

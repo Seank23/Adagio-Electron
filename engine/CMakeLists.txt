@@ -25,6 +25,12 @@ set(ADAGIO_GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(MAKE_DIRECTORY ${ADAGIO_GENERATED_DIR})
 adagio_generate_protocol_header(${ADAGIO_PROTOCOL_JSON} ${ADAGIO_GENERATED_DIR}/Protocol.generated.h)
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedModel.cmake)
+adagio_embed_binary(
+    ${CMAKE_CURRENT_SOURCE_DIR}/models/harmonics-v2-dense.bin
+    ${ADAGIO_GENERATED_DIR}/HarmonicNNModel.cpp
+    HarmonicNNModel)
+
 # Everything except main.cpp goes into AdagioCore so the test target can link the
 # engine without pulling in a second main(). AdagioEngine is the thin executable.
 file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS
@@ -34,6 +40,7 @@ file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS
 list(REMOVE_ITEM ENGINE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
 
 add_library(AdagioCore STATIC ${ENGINE_SOURCES})
+target_sources(AdagioCore PRIVATE ${ADAGIO_GENERATED_DIR}/HarmonicNNModel.cpp)
 add_executable(AdagioEngine src/main.cpp)
 target_link_libraries(AdagioEngine PRIVATE AdagioCore)
 
@@ -152,6 +159,7 @@ if (ADAGIO_BUILD_TESTS)
 
     file(GLOB TEST_SOURCES CONFIGURE_DEPENDS tests/*.cpp)
     add_executable(AdagioTests ${TEST_SOURCES})
+    target_compile_definitions(AdagioTests PRIVATE ADAGIO_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     target_link_libraries(AdagioTests PRIVATE AdagioCore doctest::doctest)
 
     list(APPEND CMAKE_MODULE_PATH ${doctest_SOURCE_DIR}/scripts/cmake)

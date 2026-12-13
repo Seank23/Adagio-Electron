@@ -248,6 +248,11 @@ TEST_CASE("the built-in pipelines' stages keep their settings keys, in pipeline 
 		"CQTProcessor", "CQTHarmonicSuppressor", "PeakExtractor", "PresenceFilter", "NoteDetector", "KeyDetector", "KeyGate", "ChordPredictor"
 	};
 	CHECK(BuiltInStageNames("constantQ") == constantQ);
+
+	const std::vector<std::string> constantQLearned = {
+		"CQTProcessor", "NeuralHarmonicSuppressor", "PeakExtractor", "PresenceFilter", "NoteDetector", "KeyDetector", "KeyGate", "ChordPredictor"
+	};
+	CHECK(BuiltInStageNames("constantQLearned") == constantQLearned);
 }
 
 TEST_CASE("a stored value a stage refuses is a warning, and the stage keeps its default")

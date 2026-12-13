@@ -87,6 +87,14 @@ def chord_root(name):
     return pitch_class(re.match(r'[A-G][#b]?', name.strip()).group(0))
 
 
+def scale_of(key):
+    """The major scale (its tonic's pitch class) a "<Tonic> Major|Minor" key is drawn from; None for no key."""
+    if not key:
+        return None
+    tonic, mode = key.split()
+    return (pitch_class(tonic) + (3 if mode == 'Minor' else 0)) % 12
+
+
 def engine_chord(name):
     """A chord ChordPredictor named -> (root, pitch classes); an unknown quality reads as a triad."""
     m = re.match(r'^([A-G]b?)(.*?)(?: \((.*)\))?$', name)
@@ -104,9 +112,20 @@ class Truth:
         d = json.load(open(path, encoding='utf-8'))
         self.title = d.get('title', '')
         self.beats_per_bar = d.get('beatsPerBar', 4)
+        self.weights = d.get('weights')                              # a chords-only truth reweights the metric
         self.key_credit = d['key']                                   # {"Eb Major": 1.0, "C Minor": 0.5}
+        self.scale = scale_of(d['scale']) if d.get('scale') else None   # the major scale the track's notes are drawn from
         self.form = d.get('form') or list(range(1, len(d['bars']) + 1))   # recorded bar n plays score bar form[n-1]
         self.loose_octave_bars = set(d.get('looseOctaveBars', []))   # recorded bars where any octave of the melody counts
+        self.solo_bars = set(d.get('soloBars', []))                  # recorded bars with an improvised line the score lacks
+        self.key_sections = {}                                       # recorded bar -> (key credit, scales), where the key changes
+        for s in d.get('keySections', []):
+            first, last = s['bars']
+            names = s['scale'] if isinstance(s['scale'], list) else [s['scale']]
+            for n in range(first, last + 1):
+                if n in self.key_sections or not 1 <= n <= len(self.form):
+                    raise ValueError(f'keySections: recorded bar {n} is listed twice or not in the form')
+                self.key_sections[n] = (s['key'], {scale_of(x) for x in names})
         self.bars = []
         for i, b in enumerate(d['bars']):
             try:
@@ -129,6 +148,17 @@ class Truth:
                         self.chords[n] = chord_tones(n)
         if max(self.form) > len(self.bars):
             raise ValueError(f'form names score bar {max(self.form)} but there are {len(self.bars)}')
+
+    def key_credit_at(self, audio_bar, name, modal=None):
+        """The credit for a detected key, by either of its names, in a recorded bar."""
+        credit = self.key_sections.get(audio_bar, (self.key_credit, None))[0]
+        return max(credit.get(name, 0.0), credit.get(modal, 0.0))
+
+    def scales_at(self, audio_bar):
+        """The major scales a recorded bar's key may be drawn from; empty if the truth gives none."""
+        if audio_bar in self.key_sections:
+            return self.key_sections[audio_bar][1]
+        return set() if self.scale is None else {self.scale}
 
     def chord_at(self, bar, beat):
         """The chart chord in force at (0-based score bar, beat); a bar without one carries the last one on."""

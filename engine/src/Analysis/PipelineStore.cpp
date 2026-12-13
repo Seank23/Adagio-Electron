@@ -11,6 +11,7 @@
 #include "Stages/SpectrumFilterProcessor.h"
 #include "Stages/PresenceFilter.h"
 #include "Stages/CQTHarmonicSuppressor.h"
+#include "Stages/NeuralHarmonicSuppressor.h"
 #include "../Core/MessageQueue.h"
 #include "../Util/JsonUtils.h"
 #include "Protocol.generated.h"
@@ -33,6 +34,7 @@ namespace Adagio
 			{ FFTProcessor::Name, &MakeStage<FFTProcessor> },
 			{ CQTProcessor::Name, &MakeStage<CQTProcessor> },
 			{ CQTHarmonicSuppressor::Name, &MakeStage<CQTHarmonicSuppressor> },
+			{ NeuralHarmonicSuppressor::Name, &MakeStage<NeuralHarmonicSuppressor> },
 			{ SpectrumFilterProcessor::Name, &MakeStage<SpectrumFilterProcessor> },
 			{ HPSDownsamplerProcessor::Name, &MakeStage<HPSDownsamplerProcessor> },
 			{ PeakExtractor::Name, &MakeStage<PeakExtractor> },
@@ -444,9 +446,25 @@ namespace Adagio
 	{
 		static const std::vector<PipelineDefinition> builtinPipelines = {
 			PipelineDefinition{
+				.ID = "constantQLearned",
+				.Name = "Neural Constant-Q",
+				.Description = "Uses the constant-Q transform to produce the spectrum, with a small neural network trained on synthetic music deciding which harmonics to suppress. Takes a few seconds to prepare when a track opens.",
+				.BuiltIn = true,
+				.Stages = {
+					BuiltInStage<CQTProcessor>(),
+					BuiltInStage<NeuralHarmonicSuppressor>(),
+					BuiltInStage<PeakExtractor>({ .MAX_FREQ = 2000.0f, .MIN_PROMINENCE = 0.7f, .MIN_SNR_DB = 7.0f, .MIN_SEMITONE_DISTANCE = 0.75f, .NEIGHBOUR_SPAN = 2.5f, .NEIGHBOUR_DB = 15.0f, .SCORE_THRESHOLD = 0.0f }),
+					BuiltInStage<PresenceFilter>({ .PRESENCE_WINDOW = 0.3f, .OCTAVE_HOLD = 0.5f }),
+					BuiltInStage<NoteDetector>({ .ERROR_THRESHOLD = 50.0f }),
+					BuiltInStage<KeyDetector>({ .ROLLING_WINDOW = 50.0f, .ALGORITHM = "Scale Match", .DETECT_MODES = "Yes" }),
+					BuiltInStage<KeyGate>({ .ADJACENT_KEYS = 0 }),
+					BuiltInStage<ChordPredictor>({ .ROLLING_WINDOW = 0.7f, .NOTE_COST = 0.06f, .BASS_BONUS = 1.5f, .BASS_BELOW = 200.0f })
+				}
+			},
+			PipelineDefinition{
 				.ID = "constantQ",
 				.Name = "Constant-Q",
-				.Description = "A constant-Q transform: bins equally spaced in pitch, with shorter windows for higher notes, then picks peaks.",
+				.Description = "Uses the constant-Q transform: bins equally spaced in pitch, with shorter windows for higher notes, then picks peaks.",
 				.BuiltIn = true,
 				.Stages = {
 					BuiltInStage<CQTProcessor>(),

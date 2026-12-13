@@ -8,6 +8,7 @@
   "Bar 18's last eighth and bar 16's pickup are sung only in later verses and are left out."
  ],
  "beatsPerBar": 4,
+ "scale": "A Major",
  "key": {
   "A Major": 1.0,
   "Gb Minor": 0.5

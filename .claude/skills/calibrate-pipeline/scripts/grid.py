@@ -5,7 +5,9 @@ bar 1's downbeat is chosen by how well the truth's bass line agrees with the rec
 over every offset within --search beats of the first tracked beat. The best few are printed: a clear winner (0.05 or more
 ahead) means the form and the bar count are right; a near tie means check them.
 
-usage: python grid.py [--work DIR] [--bpm 103] [--search 8] [--start-index N]
+usage: python grid.py [--work DIR] [--bpm 103] [--search 8] [--start-index N] [--tightness 400]
+
+A tracker that slips shows as uneven beat gaps, printed as a warning: raise --tightness (It's Too Late lost a beat at 100).
 
 Assumes a steady tempo (a band to a click, most studio pop). For rubato or tempo changes, beat-track in sections or
 place the barlines by hand: grid.json is just a list of {audioBar, scoreBar, beat, time, next}.
@@ -31,6 +33,7 @@ def main():
     ap.add_argument('--bpm', type=float, help="the sheet's tempo, as the tracker's starting guess")
     ap.add_argument('--search', type=int, default=8)
     ap.add_argument('--start-index', type=int, help='force the beat index of bar 1 (from an earlier printout)')
+    ap.add_argument('--tightness', type=float, default=100, help="how steady the tracker holds the tempo (librosa's default 100)")
     a = ap.parse_args()
     cfg = workspace.load(a.work)
     truth = Truth(cfg['truth'])
@@ -40,9 +43,13 @@ def main():
     y, sr = librosa.load(str(cfg['wav']), sr=22050, mono=True)
     duration = len(y) / sr
     kw = {'start_bpm': a.bpm} if a.bpm else {}
-    _, beats = librosa.beat.beat_track(y=y, sr=sr, hop_length=HOP, units='time', **kw)
-    ibi = float(np.median(np.diff(beats)))
+    _, beats = librosa.beat.beat_track(y=y, sr=sr, hop_length=HOP, units='time', tightness=a.tightness, **kw)
+    gaps = np.diff(beats)
+    ibi = float(np.median(gaps))
     print(f'tracked {len(beats)} beats, {60 / ibi:.1f} bpm, first at {beats[0]:.3f}s')
+    uneven = [f'{t:.1f}s' for t, g in zip(beats, gaps) if abs(g / ibi - 1) > 0.12]
+    if uneven:
+        print(f'  uneven gaps after {", ".join(uneven[:8])}: the tracker may have slipped a beat, try --tightness 400')
     if a.bpm and abs(60 / ibi - a.bpm) > 0.15 * a.bpm:
         print('  the tracker disagrees with --bpm: check for a half- or double-time lock')
 

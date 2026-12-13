@@ -19,6 +19,7 @@ failure if nobody had noticed the record plays it an octave above the sheet. Spe
   "source": "the PDF and the WAV",
   "notes": ["anything a later reader needs: which line is the melody, arrangement differences"],
   "beatsPerBar": 4,
+  "scale": "Eb Major",
   "key": {"Eb Major": 1.0, "C Minor": 0.5},
   "form": [1, 2, 3, 4, 1, 2, 3, 4, 5, 6],
   "looseOctaveBars": [1, 2, 3, 4, 5, 6, 7, 8],
@@ -34,9 +35,16 @@ failure if nobody had noticed the record plays it an octave above the sheet. Spe
 
 - **Notes** are `[start beat, length in beats, pitch]`. Beats count from 0. The pitch is a name (`"Bb3"`, `"F#5"`; C4 = 60
   = middle C) or a MIDI number. Triplet eighths are 1/3 beat (write `0.3333`, `0.6667`).
+- **`scale`** (optional) is the major key whose notes the track uses: the key itself, a minor key's relative major, or
+  a mode's parent (E♭ Major for G Phrygian). The metric reports how often the detected key is drawn from it.
 - **`key`** maps the engine's key names (`"<Tonic> Major|Minor"`, tonic spelled with flats: C Db D Eb E F Gb G Ab A Bb B)
   to credit. Give the relative minor (or major) half credit: Scale Match names the relative minor whenever its tonic
   is louder, which says more about the algorithm than about the analysis.
+- **`keySections`** (optional) is for a song that changes key: `[{"bars": [1, 8], "scale": "G Major", "key": {"A Dorian": 1.0,
+  "A Minor": 1.0, "G Major": 0.5, "E Minor": 0.5}}, ...]`. `bars` are the first and last recorded bar, and `scale` can be a
+  list where a passage moves between two. Bars in no section use the whole-song `key` and `scale`. Decide the sections from
+  the score, before seeing a run. The detector's 50 s window still holds the last section after a change, so even a
+  good key scores well under 1.
 - **`chords`** are `[beat, name]` as the chart writes them. A bar without chords keeps the last one; `"N.C."` is no
   chord. Tones come from the name (`maj7`, `m7`, `7`, `9`, `m6`, `sus4`, `dim7`, `m7b5`, `6/9`, `add9`, slash chords,
   `min`/`-`/`M7`/`Δ`/`ø`/`°` spellings, bracketed extensions). For anything else, add it to `chordTones`; `Truth` raises
@@ -84,6 +92,13 @@ score bar or end the analysis before it (trim `form`; the metric ignores frames 
 any octave of the melody gets full credit there. On the first track: the whole intro (recorded bars 1-8). Find them
 with `inspect_audio.py`, not by guessing, and say in `notes` why each one is loose.
 
+**`soloBars`** (recorded bar numbers) are improvised solos the sheet doesn't write out. Chords, bass and key are still
+scored there; melody and precision are not, since a right note would count as false.
+
+**The bass is worth checking against a stem** (`draft/separate.py`, then pYIN on `bass.wav`, a median per eighth). On
+*It's Too Late* every pass agreed on a walking line in the chorus that the sheet simplifies to one held note, and on bars an
+octave below it. Change the truth only where the passes agree, and say so in `notes`.
+
 ## 4. Aligning: grid.py
 
 `python scripts/grid.py --bpm <sheet tempo>` beat-tracks the WAV, extends the beats on the median interval, and tries
@@ -94,6 +109,9 @@ Read its printout:
 - The winner should beat the runner-up clearly (first track: 0.220 against 0.191 and 0.155). A near tie means the form,
   the bass transcription or the tempo is wrong.
 - The tracked tempo should match the sheet's or be close. A half- or double-time lock gives nonsense: pass `--bpm`.
+- "uneven gaps" means the tracker may have slipped a beat: rerun with `--tightness 400`.
+- Drum attacks land about 40 ms before the grid's beats on HDIYL, TOM and *It's Too Late* alike. It comes from the
+  tracker; leave it, so the tracks stay comparable.
 - "the form needs N bars but the recording ends first" means `form` is too long for the excerpt.
 
 It assumes a steady tempo, which holds for most studio pop. For rubato, a tempo change or a fermata, split the track

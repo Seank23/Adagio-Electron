@@ -9,11 +9,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import workspace
-from metric import notes_f1
 
 
 def row_text(r, mark=''):
-    return (f"{r['iteration']:3d} {r['total']:.3f}{mark:2s} F1 {notes_f1(r):.3f}  mel {r['melody']:.3f} harm {r['harmony']:.3f} "
+    return (f"{r['iteration']:3d} {r['total']:.3f}{mark:2s} notes {r.get('notes', float('nan')):.3f}  mel {r['melody']:.3f} harm {r['harmony']:.3f} "
             f"prec {r['precision']:.3f} chord {r['chord']:.3f} key {r['key']:.3f} n/f {r['notesPerFrame']:5.2f}  {r['name']}")
 
 

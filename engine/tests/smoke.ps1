@@ -489,6 +489,8 @@ try {
     }
 
     Write-Host "`nPipelines (Stage 11)"
+    # The first built-in, which a fresh pipelines.json starts on.
+    $defaultPipeline = 'constantQLearned'
     # The engine writes pipelines.json half a second after the last change, renaming a temporary file over
     # it, so a read waits for what it expects and tries again if it lands mid-rename.
     function Read-PipelinesFile {
@@ -519,21 +521,21 @@ try {
 
     Test-Case 'the schema names the pipeline in force and lists every built-in' {
         $schema = (Invoke-EngineCommand -Cmd 'getAnalysisSchema').value
-        if ($schema.activePipeline -ne 'constantQ') { throw "expected constantQ in force, got '$($schema.activePipeline)'" }
+        if ($schema.activePipeline -ne $defaultPipeline) { throw "expected $defaultPipeline in force, got '$($schema.activePipeline)'" }
         $ids = @($schema.pipelines | ForEach-Object { $_.id }) -join ','
-        if ($ids -ne 'constantQ,hps') { throw "expected constantQ,hps, got $ids" }
+        if ($ids -ne 'constantQLearned,constantQ,hps') { throw "expected constantQLearned,constantQ,hps, got $ids" }
         if ($schema.stages.Count -ne 8) { throw "expected 8 stages, got $($schema.stages.Count)" }
     }
 
     Test-Case 'pipelines.json holds the changed values, and never the A4 reference' {
         Invoke-EngineCommand -Cmd 'setAnalysisSetting' -Arguments @{ stage = 'NoteDetector'; key = 'A440_TUNING'; value = 442.0 } | Out-Null
-        $file = Read-PipelinesFile { param($f) (Get-FileSetting $f 'constantQ' 'CQTProcessor' 'WINDOW') -eq 'Hamming' }
+        $file = Read-PipelinesFile { param($f) (Get-FileSetting $f $defaultPipeline 'CQTProcessor' 'WINDOW') -eq 'Hamming' }
         if ($null -eq $file) { throw "$pipelinesPath did not get the Hamming window within 2 s" }
-        if ($file.active -ne 'constantQ') { throw "expected active constantQ, got $($file.active)" }
+        if ($file.active -ne $defaultPipeline) { throw "expected active $defaultPipeline, got $($file.active)" }
         # Only changes are stored, so a later default reaches every setting left alone.
         if ($file.version -ne 2) { throw "expected file version 2, got $($file.version)" }
-        if ($null -ne (Get-FileSetting $file 'constantQ' 'NoteDetector' 'ERROR_THRESHOLD')) { throw 'the file stores an unchanged value' }
-        if ($null -ne (Get-FileSetting $file 'constantQ' 'NoteDetector' 'A440_TUNING')) { throw 'the file stores the per-track A4 reference' }
+        if ($null -ne (Get-FileSetting $file $defaultPipeline 'NoteDetector' 'ERROR_THRESHOLD')) { throw 'the file stores an unchanged value' }
+        if ($null -ne (Get-FileSetting $file $defaultPipeline 'NoteDetector' 'A440_TUNING')) { throw 'the file stores the per-track A4 reference' }
     }
 
     Test-Case 'a switch answers the new schema after an analysisReset, and carries A4 over' {
@@ -560,7 +562,7 @@ try {
         if (-not $reply.ok) { throw "refused: $($reply.error)" }
         $file = Read-PipelinesFile { param($f) $f.active -eq 'hps' -and (Get-FileSetting $f 'hps' 'KeyDetector' 'ROLLING_WINDOW') -eq 30 } 1500
         if ($null -eq $file) { throw 'the file did not follow within 1.5 s' }
-        if ((Get-FileSetting $file 'constantQ' 'CQTProcessor' 'WINDOW') -ne 'Hamming') { throw "the other pipeline's values were lost" }
+        if ((Get-FileSetting $file $defaultPipeline 'CQTProcessor' 'WINDOW') -ne 'Hamming') { throw "the other pipeline's values were lost" }
         if ($null -ne (Get-FileSetting $file 'hps' 'NoteDetector' 'A440_TUNING')) { throw 'the file stores the per-track A4 reference' }
     }
 
@@ -672,6 +674,16 @@ try {
         Test-Case 'load while a file is loaded' {
             $status = Invoke-Commands @(@('load', $tonePath), @('load', $tonePath))
             if ($status.state -ne 'ready') { throw "expected ready, got $($status.state)" }
+        }
+
+        Test-Case 'with the learned pipeline active, a load cleared at once and two loads in a row leave the engine working' {
+            $previous = (Invoke-EngineCommand -Cmd 'getAnalysisSchema').value.activePipeline
+            $reply = Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments 'constantQLearned'
+            if (-not $reply.ok) { throw "switch refused: $($reply.error)" }
+            Invoke-Commands @(@('load', $tonePath), 'clear') | Out-Null
+            $status = Invoke-Commands @(@('load', $tonePath), @('load', $tonePath))
+            if ($status.state -ne 'ready') { throw "expected ready, got $($status.state)" }
+            Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments $previous | Out-Null
         }
 
         Write-Host "`nPlayback (X4, T1, T7, T11)"
@@ -872,6 +884,24 @@ try {
             if ($status.state -ne 'playing') { throw "expected playing, got $($status.state)" }
             # 31.25 a second, so about 15 in half a second.
             if ($script:Socket.AnalysisEvents -lt 10) { throw "expected analysis events on the new pipeline, got $($script:Socket.AnalysisEvents)" }
+            $reply = Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments 'hps'
+            if (-not $reply.ok) { throw "switch back refused: $($reply.error)" }
+        }
+
+        Test-Case 'a switch to the learned pipeline while playing answers at once and keeps the audio going' {
+            $underrunsBefore = (Get-Status).underrunCount
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $reply = Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments 'constantQLearned'
+            $timer.Stop()
+            if (-not $reply.ok) { throw "switch refused: $($reply.error)" }
+            # The map builds in the background; only resampling to 8 kHz happens before the reply.
+            if ($timer.ElapsedMilliseconds -gt 1000) { throw "the switch took $($timer.ElapsedMilliseconds) ms" }
+            $script:Socket.ResetCounts()
+            Start-Sleep -Milliseconds 500
+            $status = Get-Status
+            if ($status.state -ne 'playing') { throw "expected playing, got $($status.state)" }
+            if ($script:Socket.AnalysisEvents -lt 10) { throw "expected analysis events, got $($script:Socket.AnalysisEvents)" }
+            if ($status.underrunCount -gt $underrunsBefore) { throw "underruns rose from $underrunsBefore to $($status.underrunCount)" }
             $reply = Invoke-EngineCommand -Cmd 'switchPipeline' -Arguments 'hps'
             if (-not $reply.ok) { throw "switch back refused: $($reply.error)" }
         }

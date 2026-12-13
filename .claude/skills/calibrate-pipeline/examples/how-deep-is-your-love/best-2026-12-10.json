@@ -1,0 +1,34 @@
+{
+ "name": "H39 + ROLLING_WINDOW 0.7 + BASS_BELOW 200 + NOTE_COST 0.06 + BASS_BONUS 1.5",
+ "pipeline": "constantQ",
+ "engine": {
+  "sampleRate": 8000,
+  "frameLength": 8192,
+  "hopSize": 64
+ },
+ "a4": 441,
+ "settings": {
+  "PeakExtractor": {
+   "MAX_FREQ": 1000,
+   "NEIGHBOUR_DB": 15,
+   "MIN_PROMINENCE": 0.7
+  },
+  "KeyGate": {
+   "ADJACENT_KEYS": 0
+  },
+  "CQTHarmonicSuppressor": {
+   "ROLLOFF_DB": 12,
+   "SUPPRESS_OCTAVES": "Yes"
+  },
+  "PresenceFilter": {
+   "OCTAVE_HOLD": 0.5,
+   "PRESENCE_WINDOW": 0.3
+  },
+  "ChordPredictor": {
+   "ROLLING_WINDOW": 0.7,
+   "BASS_BELOW": 200,
+   "NOTE_COST": 0.06,
+   "BASS_BONUS": 1.5
+  }
+ }
+}

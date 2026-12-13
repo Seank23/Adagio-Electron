@@ -225,10 +225,9 @@ namespace Adagio
 			}
 		}
 
-		kfr::univector<float>& GetWindowFunction(int length)
+		kfr::univector<float> GetWindowFunction(int length)
 		{
-			static kfr::univector<float> window;
-			window.resize(length);
+			kfr::univector<float> window(length);
 			if (m_Settings.WINDOW == "Hamming")
 				window = kfr::window_hamming<float>(length);
 			else if (m_Settings.WINDOW == "Hann")

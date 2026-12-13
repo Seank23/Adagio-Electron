@@ -21,6 +21,7 @@ namespace Adagio
 	class AnalysisPipeline;
 	class AudioData;
 	class PlaybackService;
+	class FundamentalMap;
 
 	template<typename T>
 	class RingBuffer;
@@ -62,6 +63,7 @@ namespace Adagio
 
 		void ClearTrackers();
 		void LoadAnalysisBuffer();
+		void BuildFundamentalMap();
 		double EstimatePlayhead() const;
 		std::unique_ptr<AnalysisResult> ProcessFrameAt(double sourceSeconds, double deltaTime);
 		void PublishCurrentFrame();
@@ -74,6 +76,7 @@ namespace Adagio
 		std::unique_ptr<AnalysisPipeline> m_Pipeline;
 		std::shared_ptr<AudioData> m_AudioSource;
 		std::unique_ptr<RingBuffer<float>> m_AnalysisBuffer;
+		std::unique_ptr<FundamentalMap> m_FundamentalMap;
 
 		AnalysisParams m_Params;
 

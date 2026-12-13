@@ -9,6 +9,7 @@
 #include "../Core/MessageQueue.h"
 #include "../IO/AudioData.h"
 #include "../IO/PlaybackService.h"
+#include "Neural/FundamentalMap.h"
 
 #include <kfr/dsp.hpp>
 #include <nlohmann/json.hpp>
@@ -38,7 +39,10 @@ namespace Adagio
 		m_Playback = playback;
 		m_Params = params;
 		m_AudioSource = m_Feeder->GetAudioSource();
+		m_FundamentalMap.reset();
+
 		LoadAnalysisBuffer();
+		BuildFundamentalMap();
 	}
 
 	void AnalysisService::SetParams(const AnalysisParams& params)
@@ -62,6 +66,16 @@ namespace Adagio
 		const kfr::univector<float> preprocessed = Preprocess(*m_AudioSource, m_Params.SampleRate);
 		m_AnalysisBuffer = std::make_unique<RingBuffer<float>>(preprocessed.size());
 		m_AnalysisBuffer->Write(preprocessed.data(), preprocessed.size());
+	}
+
+	void AnalysisService::BuildFundamentalMap()
+	{
+		if (m_FundamentalMap || !m_AudioSource || !m_Pipeline->NeedsFundamentalMap())
+			return;
+
+		m_FundamentalMap = std::make_unique<FundamentalMap>();
+		const kfr::univector<float> samples = Preprocess(*m_AudioSource, (float)FundamentalMap::SAMPLE_RATE);
+		m_FundamentalMap->StartAsync(std::vector<float>(samples.begin(), samples.end()));
 	}
 
 	std::unique_ptr<AnalysisPipeline> AnalysisService::BuildPipeline(const PipelineDefinition& definition, std::vector<std::string>& outWarnings)
@@ -110,6 +124,7 @@ namespace Adagio
 		}
 
 		ClearTrackers();
+		BuildFundamentalMap();
 		if (wasRunning)
 			StartAnalysis();
 	}
@@ -137,6 +152,7 @@ namespace Adagio
 	void AnalysisService::Reset()
 	{
 		StopAnalysis();
+		m_FundamentalMap.reset();
 		m_Feeder.reset();
 		m_Playback = nullptr;
 		m_Params = AnalysisParams{};
@@ -255,6 +271,11 @@ namespace Adagio
 
 	void AnalysisService::PublishCurrentFrame()
 	{
+		const double playhead = EstimatePlayhead();
+
+		if (m_FundamentalMap && m_Pipeline->NeedsFundamentalMap())
+			m_FundamentalMap->WaitFor(playhead);
+
 		// An on-demand frame covers no playback, but weighting it by zero would leave the key blank after a paused seek.
 		std::unique_ptr<AnalysisResult> result = ProcessFrameAt(EstimatePlayhead(), m_Params.HopSize / (double)m_Params.SampleRate);
 		PublishSpectrum(*result);
@@ -311,6 +332,7 @@ namespace Adagio
 		frame.Timestamp = sourceSeconds;
 		frame.DeltaTime = deltaTime;
 		frame.Samples = samples;
+		frame.FundamentalMap = m_FundamentalMap.get();
 		return m_Pipeline->ProcessFrame(frame);
 	}
 
@@ -343,7 +365,10 @@ namespace Adagio
 		// The anti-alias filter only when downsampling: upsampling would put its cutoff above the source's own Nyquist.
 		if (sampleRate < source.SampleRate)
 		{
-			auto filterParams = kfr::to_sos<float>(kfr::iir_lowpass(kfr::butterworth<float>(12), sampleRate / 2.0f, source.SampleRate));
+			const kfr::iir_params<double> designed = kfr::to_sos<double>(kfr::iir_lowpass(kfr::butterworth<double>(12), sampleRate / 2.0, (double)source.SampleRate));
+			kfr::iir_params<float> filterParams;
+			for (const kfr::biquad_section<double>& section : designed)
+				filterParams.push_back(kfr::biquad_section<float>(section));
 			mono = kfr::iir(mono, filterParams);
 		}
 

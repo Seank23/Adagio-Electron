@@ -51,3 +51,4 @@ engine/out/
 app/release/*
 app/test-results/*
 calibration/*
+.claude/skills/calibrate-pipeline/examples/*/runs/
