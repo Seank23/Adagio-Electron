@@ -14,6 +14,8 @@ the helpers for that (`scripts/multitrack/`). It also covers partialTracking, wh
 removed on 2026-12-01. `references/case-defaults-2026-12-01.md` scores the defaults the user chose that day for a wider
 range of tracks (constantQ the default, at 0.846 against its calibrated 0.870 here), and in its last section the 9 dB
 rolloff and KeyDetector chord roots of 2026-12-04 (0.847), then the Hann CQT window (0.844): start a new run from those numbers.
+`references/case-recalibration-2026-12-10.md` recalibrates constantQ on all four tracks under the F1 metric of
+2026-12-10 (0.725 → 0.753 mean, 7-9 notes a frame): start a new run on that metric from there.
 `references/case-carino-key.md` covers a track with no transcription: *Cariño*, a modal recording (G Phrygian), with
 the key scored alone and KeyDetector replayed exactly offline (2026-12-04).
 
@@ -140,7 +142,7 @@ with `MIN_SNR_DB` set. Compare it with the stage off (`STRENGTH` 0) at the same 
 **When the user wants fewer notes per frame** (the best constantQ runs report ~15 against the score's 5-6), every cut
 trades melody for precision. On the first track the cheapest were PeakExtractor's neighbour gate (`NEIGHBOUR_SPAN` 2,
 `NEIGHBOUR_DB` 10-15: it takes the leakage beside strong notes) and `MIN_PROMINENCE` ~1, then `MIN_SNR_DB`. `MAX_PEAKS`
-and `SCORE_THRESHOLD` cost most, as they drop the vocal's low-scoring peaks first. 14.8 → 11.8 notes cost 0.008.
+and `SCORE_THRESHOLD` cost most, as they drop the vocal's low-scoring peaks first. 14.8 → 11.8 notes cost 0.008 on the metric before 2026-12-10, which rewarded density; on the current one such a cut costs less, and below ~7 notes a frame it starts to cost again.
 
 **After adding a stage that drops notes later in the pipeline** (constantQ's `KeyGate`), sweep it first, then loosen
 peak picking again: it frees note budget. On both tracks the gate was worth +0.014, and `MIN_PROMINENCE` 0.9, which
@@ -229,8 +231,11 @@ Give the full paths of the log, the frames and the final config.
   run on a fresh engine and skips a config that fails three times; `ADAGIO_STEP_BATCH` sets the window.
 - **`restorePipelineDefaults` resets A4 too**, so `apply()` sets A4 last, and every config that wants it must carry it.
 - **Label-stage sweeps don't change the note columns.** If they do, something else changed.
-- **The total can be gamed by reporting more notes.** Watch n/f and F1 (`references/metric.md`). Say in the report what
-  the best run reports against the score's note count, and offer a cleaner alternative if one is close.
+- **Notes per frame are not a goal.** Since 2026-12-10 the notes component is an F1 against an octave-aware precision
+  (another octave of a matched pitch class earns half), so extra notes pay only if they are mostly real, and past
+  ~7-9 a frame they cost a little (`references/metric.md`); before it, reporting more always paid.
+  Scores from before that date don't compare with later ones: `rescore.py` an old campaign before comparing. Say in
+  the report what the best run reports against the score's note count.
 - **Song-specific settings**: `MAX_FREQ` follows the melody's range and `ERROR_THRESHOLD` the singer's vibrato. Before
   making one track's values defaults, say which ones another track would most likely move, and offer to check a
   second track.
@@ -238,8 +243,8 @@ Give the full paths of the log, the frames and the final config.
   ~1.6 MB/s. Mention it when recommending one.
 - **Windows console**: the scripts force UTF-8 stdout for flats and the cents sign; a script of your own needs
   `PYTHONIOENCODING=utf-8`.
-- **A chord chart alone** (no melody or bass): give `truth.json` a `weights` map (Cariño's: chord 0.5, harmony 0.25,
-  precision 0.15, key 0.1) and say so, since its totals don't compare with other tracks'. `grid.py` needs a bass line:
+- **A chord chart alone** (no melody or bass): give `truth.json` a `weights` map (Cariño's: notes 0.4, chord 0.5,
+  key 0.1; recall is then harmony alone) and say so, since its totals don't compare with other tracks'. `grid.py` needs a bass line:
   without one, place the bars from a steady tempo and check the offset against the chart's chords (`references/case-carino-key.md`).
 - **Modes**: frames record the key's `modal` name, and the key column credits it if `truth.json`'s `key` lists it
   (`"G Phrygian": 1.0`).

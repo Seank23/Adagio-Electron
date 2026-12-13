@@ -13,10 +13,10 @@ namespace Adagio
 		float STRENGTH = 1.0f;
 		float MASK_LOW = 0.05f;
 		float MASK_HIGH = 0.3f;
-		int MATCH_CENTS = 30;
-		float ROOT_DB = 12.0f;
+		int MATCH_CENTS = 50;
+		float ROOT_DB = 3.0f;
 		int HARMONICS = 7;
-		std::string SUPPRESS_OCTAVES = "No";
+		std::string SUPPRESS_OCTAVES = "Yes";
 
 		NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NeuralHarmonicSuppressorSettings, STRENGTH, MASK_LOW, MASK_HIGH, MATCH_CENTS, ROOT_DB, HARMONICS, SUPPRESS_OCTAVES)
 	};

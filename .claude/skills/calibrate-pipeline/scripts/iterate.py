@@ -23,7 +23,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import workspace
 from adagio import Engine
-from metric import Reference, score_frames, notes_f1
+from metric import Reference, score_frames
 
 
 def next_index(runs):
@@ -37,7 +37,7 @@ def next_index(runs):
 def line(n, name, r, extra=''):
     scale = f" (scale {r['scale']:.3f})" if 'scale' in r else ''
     return (f"#{n:3d} {name:44s} total {r['total']:.3f}  mel {r['melody']:.3f}  harm {r['harmony']:.3f}  "
-            f"prec {r['precision']:.3f}  chord {r['chord']:.3f}  key {r['key']:.3f}{scale}  F1 {notes_f1(r):.3f}  "
+            f"prec {r['precision']:.3f}  chord {r['chord']:.3f}  key {r['key']:.3f}{scale}  notes {r.get('notes', float('nan')):.3f}  "
             f"n/f {r['notesPerFrame']:.2f}{extra}")
 
 

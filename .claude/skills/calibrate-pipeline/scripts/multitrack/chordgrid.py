@@ -76,7 +76,8 @@ class ChordScorer:
     def total(self, names):
         vals = [self.credit(c, n) for c, n in zip(self.charts, names) if c is not None]
         chord = float(np.mean(vals)) if vals else 0.0
-        return self.base['total'] - WEIGHTS['chord'] * self.base['chord'] + WEIGHTS['chord'] * chord, chord
+        w = {**WEIGHTS, **(self.ref.truth.weights or {})}['chord']   # a chords-only truth weights it more
+        return self.base['total'] - w * self.base['chord'] + w * chord, chord
 
 
 def histograms(frames, a4, window, bass_below):

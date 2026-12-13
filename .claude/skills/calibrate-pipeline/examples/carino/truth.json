@@ -2,16 +2,14 @@
  "title": "Cari\u00f1o (The Mar\u00edas), chords only, recorded bars 1-117 (0:00-4:06)",
  "source": "calibration/The Marias - Carino - Chords.pdf (lead sheet, arr. Nery Quiroz C.), against calibration/The Marias - Carino.mp3",
  "notes": [
-  "Chords only: no melody or bass, so the metric uses this file's weights (chord, harmony as chord-tone coverage, precision against chord tones, key).",
+  "Chords only: no melody or bass, so the metric uses this file's weights (chord, key, and notes: harmony as chord-tone coverage for recall, precision against chord tones). Until 2026-12-10 they were harmony 0.25, precision 0.15, chord 0.5, key 0.1.",
   "The sheet's Csus9 is Bb/C (the user, 2026-12-04). The sheet's Ebma9/Ebma7/Fmi9/Cmi7/Gmi7/F#mi read as Ebmaj9/Ebmaj7/Fm9/Cm7/Gm7/F#m.",
   "Form worked out from the recording's bass and chroma at a steady 114.0 bpm: intro 1-8, 9-16 twice, 17-58 as written, then 59-62 is three bars on its first pass (score 60-62), 63-66, 59-66 again, 67-74 twice (the first sparse, without bass), and the 67-74 cycle vamped five more times. The fade after recorded bar 117 is not scored.",
   "Bar 58 (a rest bar in the sheet) carries Bb13 on. The F#m in bars 28/45/53/70/74 is on beat 2, where the bass moves from G to Gb.",
   "Key credit as the key-only pass: G Minor 1 (G Phrygian's tonic), Eb Major and C Minor 0.5; a key whose modal name is G Phrygian (KeyDetector's DETECT_MODES) scores 1."
  ],
  "weights": {
-  "melody": 0.0,
-  "harmony": 0.25,
-  "precision": 0.15,
+  "notes": 0.4,
   "chord": 0.5,
   "key": 0.1
  },
