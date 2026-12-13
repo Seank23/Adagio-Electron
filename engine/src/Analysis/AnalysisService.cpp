@@ -365,7 +365,10 @@ namespace Adagio
 		// The anti-alias filter only when downsampling: upsampling would put its cutoff above the source's own Nyquist.
 		if (sampleRate < source.SampleRate)
 		{
-			auto filterParams = kfr::to_sos<float>(kfr::iir_lowpass(kfr::butterworth<float>(12), sampleRate / 2.0f, source.SampleRate));
+			const kfr::iir_params<double> designed = kfr::to_sos<double>(kfr::iir_lowpass(kfr::butterworth<double>(12), sampleRate / 2.0, (double)source.SampleRate));
+			kfr::iir_params<float> filterParams;
+			for (const kfr::biquad_section<double>& section : designed)
+				filterParams.push_back(kfr::biquad_section<float>(section));
 			mono = kfr::iir(mono, filterParams);
 		}
 

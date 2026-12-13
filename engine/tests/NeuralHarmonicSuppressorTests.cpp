@@ -133,10 +133,11 @@ TEST_CASE("the neural suppressor leaves a peak with no root below it, and octave
 	AddHill(lonePeak, C3_THIRD_HARMONIC_BIN, 0.5f);
 	CHECK(Same(Suppress(lonePeak, noneFundamental.get()), lonePeak));
 
+	// Octaves are suppressed by default (since 2026-12-13), so this half asks for them to be left alone.
 	kfr::univector<float> rootAndOctave = Floor();
 	AddHill(rootAndOctave, C3_BIN, 1.0f);
 	AddHill(rootAndOctave, C4_BIN, 0.5f);
-	CHECK(Same(Suppress(rootAndOctave, noneFundamental.get()), rootAndOctave));
+	CHECK(Same(Suppress(rootAndOctave, noneFundamental.get(), { { "SUPPRESS_OCTAVES", "No" } }), rootAndOctave));
 }
 
 TEST_CASE("the neural suppressor lowers octaves when told to, and nothing at 0 harmonics")
