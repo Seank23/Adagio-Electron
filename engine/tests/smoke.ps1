@@ -489,6 +489,8 @@ try {
     }
 
     Write-Host "`nPipelines (Stage 11)"
+    # The first built-in, which a fresh pipelines.json starts on.
+    $defaultPipeline = 'constantQLearned'
     # The engine writes pipelines.json half a second after the last change, renaming a temporary file over
     # it, so a read waits for what it expects and tries again if it lands mid-rename.
     function Read-PipelinesFile {
@@ -519,21 +521,21 @@ try {
 
     Test-Case 'the schema names the pipeline in force and lists every built-in' {
         $schema = (Invoke-EngineCommand -Cmd 'getAnalysisSchema').value
-        if ($schema.activePipeline -ne 'constantQ') { throw "expected constantQ in force, got '$($schema.activePipeline)'" }
+        if ($schema.activePipeline -ne $defaultPipeline) { throw "expected $defaultPipeline in force, got '$($schema.activePipeline)'" }
         $ids = @($schema.pipelines | ForEach-Object { $_.id }) -join ','
-        if ($ids -ne 'constantQ,constantQLearned,hps') { throw "expected constantQ,constantQLearned,hps, got $ids" }
+        if ($ids -ne 'constantQLearned,constantQ,hps') { throw "expected constantQLearned,constantQ,hps, got $ids" }
         if ($schema.stages.Count -ne 8) { throw "expected 8 stages, got $($schema.stages.Count)" }
     }
 
     Test-Case 'pipelines.json holds the changed values, and never the A4 reference' {
         Invoke-EngineCommand -Cmd 'setAnalysisSetting' -Arguments @{ stage = 'NoteDetector'; key = 'A440_TUNING'; value = 442.0 } | Out-Null
-        $file = Read-PipelinesFile { param($f) (Get-FileSetting $f 'constantQ' 'CQTProcessor' 'WINDOW') -eq 'Hamming' }
+        $file = Read-PipelinesFile { param($f) (Get-FileSetting $f $defaultPipeline 'CQTProcessor' 'WINDOW') -eq 'Hamming' }
         if ($null -eq $file) { throw "$pipelinesPath did not get the Hamming window within 2 s" }
-        if ($file.active -ne 'constantQ') { throw "expected active constantQ, got $($file.active)" }
+        if ($file.active -ne $defaultPipeline) { throw "expected active $defaultPipeline, got $($file.active)" }
         # Only changes are stored, so a later default reaches every setting left alone.
         if ($file.version -ne 2) { throw "expected file version 2, got $($file.version)" }
-        if ($null -ne (Get-FileSetting $file 'constantQ' 'NoteDetector' 'ERROR_THRESHOLD')) { throw 'the file stores an unchanged value' }
-        if ($null -ne (Get-FileSetting $file 'constantQ' 'NoteDetector' 'A440_TUNING')) { throw 'the file stores the per-track A4 reference' }
+        if ($null -ne (Get-FileSetting $file $defaultPipeline 'NoteDetector' 'ERROR_THRESHOLD')) { throw 'the file stores an unchanged value' }
+        if ($null -ne (Get-FileSetting $file $defaultPipeline 'NoteDetector' 'A440_TUNING')) { throw 'the file stores the per-track A4 reference' }
     }
 
     Test-Case 'a switch answers the new schema after an analysisReset, and carries A4 over' {
@@ -560,7 +562,7 @@ try {
         if (-not $reply.ok) { throw "refused: $($reply.error)" }
         $file = Read-PipelinesFile { param($f) $f.active -eq 'hps' -and (Get-FileSetting $f 'hps' 'KeyDetector' 'ROLLING_WINDOW') -eq 30 } 1500
         if ($null -eq $file) { throw 'the file did not follow within 1.5 s' }
-        if ((Get-FileSetting $file 'constantQ' 'CQTProcessor' 'WINDOW') -ne 'Hamming') { throw "the other pipeline's values were lost" }
+        if ((Get-FileSetting $file $defaultPipeline 'CQTProcessor' 'WINDOW') -ne 'Hamming') { throw "the other pipeline's values were lost" }
         if ($null -ne (Get-FileSetting $file 'hps' 'NoteDetector' 'A440_TUNING')) { throw 'the file stores the per-track A4 reference' }
     }
 
