@@ -122,8 +122,11 @@ The order that worked, and why:
    columns move, but their best values depend on how many notes come through: settle peak picking first. On hps at its
    defaults' 1.7 notes a frame, a 50 s Scale Match key took HDIYL's key column from 0.62 to 0.08; at 14 notes it was
    worth +0.03. Tune the chord stage offline (step 7) on the final runs.
-4. **Note acceptance**: NoteDetector `ERROR_THRESHOLD` (vibrato), PeakExtractor `MAX_FREQ` (just above the song's highest
-   melody note), `MIN_SEMITONE_DISTANCE`, `MIN_SNR_DB`, `MAX_PEAKS`.
+4. **Note acceptance**: NoteDetector `ERROR_THRESHOLD` (vibrato), PeakExtractor `MAX_FREQ`, `MIN_SEMITONE_DISTANCE`,
+   `MIN_SNR_DB`, `MAX_PEAKS`. **`MAX_FREQ` never goes below 2000 Hz** (the user's rule, 2026-12-14): many tracks have
+   real notes above 1 kHz, and the calibration tracks, whose melodies all stop below it, reward a cut that loses them
+   elsewhere. Sweep it only upward, and set 2000 in any older config that has less (the `best-*-2026-12-10.json` files
+   have 1000).
 5. **Smoothing over time**: PresenceFilter window and octave hold.
 6. **Back to the chord stage**, offline on the best runs (step 7). Its note cost is a share of the pitch-class histogram,
    so its best value moves with the note count.
@@ -236,7 +239,7 @@ Give the full paths of the log, the frames and the final config.
   ~7-9 a frame they cost a little (`references/metric.md`); before it, reporting more always paid.
   Scores from before that date don't compare with later ones: `rescore.py` an old campaign before comparing. Say in
   the report what the best run reports against the score's note count.
-- **Song-specific settings**: `MAX_FREQ` follows the melody's range and `ERROR_THRESHOLD` the singer's vibrato. Before
+- **Song-specific settings**: `MAX_FREQ` follows the melody's range (but never below 2000 Hz, step 6) and `ERROR_THRESHOLD` the singer's vibrato. Before
   making one track's values defaults, say which ones another track would most likely move, and offer to check a
   second track.
 - **Longer key windows enlarge every analysis event** (the key histogram rides in it): 50 s made events ~51 KB,

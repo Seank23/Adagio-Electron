@@ -2,9 +2,14 @@
 
 All notable changes to Adagio are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Adagio uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.1]
 
 ### Added
+
+- **Neural Constant-Q pipeline**: CQT → Neural Harmonic Suppressor → Peak Extractor → Presence Filter → Note Detector → Key Detector → Key Gate → Chord Predictor. It is Constant-Q, but a small neural network decides which peaks are another note's harmonics, where Constant-Q uses a fixed rule. The network has about 137,000 weights and is built into the engine. It was trained only on synthetic music, so no recording was used, including the calibration tracks. When a track opens, the network reads the whole track once in the background. Every 32 ms, from 55 Hz to 4 kHz, it estimates how much of each pitch is a note of its own and how much is a harmonic. It looks 128 ms ahead and at the track's level over 3 s either side, so it runs ahead of playback rather than frame by frame. This takes a few seconds and uses up to four cores (half the machine's). Playback starts at once. A frame played before the map reaches it is analysed without suppression, and a paused or stepped frame waits for its part of the map. If the map can't be built, the spectrum passes through unchanged. It is built on load and on switching to the pipeline, and is independent of the analysis preferences.
+  - **Neural Harmonic Suppressor**, its new stage, looks for a peak that sits on a harmonic of a lower peak. By default it checks the 2nd to 8th harmonics, octaves included (**Number of Harmonics**, **Suppress Octaves**). The lower peak must be **Root Threshold** (3 dB) over the spectrum's median and within **Match Tolerance** (50 ¢) of the right pitch. The stage lowers such a peak toward its valleys by how little of it the network's map calls a note: it is removed below **Remove Below** (0.05), kept whole above **Keep Above** (0.3), and lowered in proportion between them. **Suppression Strength** (1) scales the effect, and 0 turns it off. The CQT Harmonic Suppressor decides from the lower note's level alone, so a chord's 3rd, which is also its root's 5th harmonic, could be removed with the harmonics. The network judges each peak from the spectrum around it in pitch and time.
+  - Its other stages take the values that a calibration on four recordings found best for Constant-Q, except **Max Frequency**, which stays at 2 kHz. The values are **Min Prominence** 0.7, **Max Depth Under Neighbour** 15 dB, **Presence Window** 0.3 s, **Octave Hold** 0.5 s, **Adjacent Keys** 0, and a 0.7 s chord window with **Note Cost** 0.06 and **Bass Bonus** 1.5 below 200 Hz. Constant-Q's defaults are unchanged.
+  - The four recordings were the two calibration recordings, *Cariño*, and Carole King's *It's Too Late*. Scores are on the calibration metric as revised on 10 December. It scores notes as an F1, so extra notes no longer pay, and its scores are lower than, and not comparable with, those elsewhere in this file. With its defaults, the pipeline scores 0.756, against 0.737 with the suppressor off and 0.725 for Constant-Q's defaults. Lowering Max Frequency to 1 kHz would gain only 0.002 on these four recordings, whose melodies all stop below 1 kHz, so it stays at 2 kHz for music that goes higher. Against Constant-Q's best calibrated values (0.753, at 1 kHz), most of the gain is real notes kept: on the ballad, the melody scored 0.79 against Constant-Q's 0.69. In offline tests, at the same number of real notes found, it reported fewer false notes than the rule on all four recordings, raising precision by about 0.03. On *It's Too Late*, which was transcribed after the network was fixed, false notes fell from 1.5 to 1.0 a frame. The key is detected less reliably: 0.754 on average against 0.821 with the suppressor off, almost all of it on the synth-pop track and *Cariño*. Where a recording's scale is nearly tied with its neighbour's, the harmonics the network removes had been tipping Scale Match toward the sharper scale, and on some recordings that was the right one.
 
 - **Chord roots in the key.** The Key Detector now also counts the roots of the chords the Chord Predictor names, over the same window as the notes, and uses them to choose between the key it found and that key's relative: C major or A minor, A major or F♯ minor. **Chord Root Weight** (1 by default, 0 for the notes alone) sets how much they count, with either algorithm. On the two calibration recordings, with Scale Match, the key scored higher on both: from 0.90 to 0.91 on the ballad, and from 0.85 to 0.97 on the synth-pop track, which had wavered between A major and F♯ minor. The notes and chords are unchanged, since a key and its relative share their notes. Krumhansl gains little, because its mistakes on those recordings are other keys, not the relative. Scale Match stays the default in both built-in pipelines.
 
@@ -12,12 +17,21 @@ All notable changes to Adagio are recorded here. The format follows [Keep a Chan
 
 ### Changed
 
+- **Neural Constant-Q is the default pipeline**, in place of Constant-Q, so a first launch starts on it. If you have already switched pipelines or changed a setting, your `pipelines.json` keeps the pipeline you were using. Otherwise you move to the new one. Constant-Q and Harmonic Product Spectrum are still available, and their defaults are unchanged.
+- **The engine is about 0.5 MB larger**, because it carries the network's weights.
 - **The CQT Harmonic Suppressor's Harmonic Rolloff is 9 dB an octave** (was 12), so it takes more of each note's harmonics. At 6 dB it took nearly all of them out of test tones, but on the two calibration recordings it took real notes too (0.819, against 0.846 at 12); 9 scores 0.840 there and takes more of the harmonics than 12. With the chord roots above, the Constant-Q defaults score 0.847 on those recordings, against 0.846 before these two changes. A value you changed keeps your value.
 - **The CQT stage's Window is Hann** (was Hamming). With Hamming, a few low notes leaked a ghost note three semitones above: on a test tone C3 put a quarter of its weight on E♭3, enough to make a single C read as C minor. Hann leaves no note more than 5% of another's weight from E2 to E5. It also keeps fewer than half as many values in each transform, so the transform does about half the work. On the two calibration recordings the Constant-Q defaults score 0.844 with it, against 0.847, at a few tenths of a note a frame fewer, and the key and modes on a third, modal recording are unchanged. A window you changed keeps your value.
 
 ### Fixed
 
 - **The analysis is in time with the music.** The notes, spectrum, key and chords ran behind playback, by 23 ms for a 44.1 kHz file and 21 ms for a 48 kHz one, because the resampler's own delay was left in the analysis stream. The same delay cut that much off the end of the track's analysis.
+
+### Tests
+
+- Engine unit tests for the network: it gives the same answers as the PyTorch model it was exported from, on a saved fixture, and the same answers in chunks as in one run, and a damaged model file is refused.
+- Engine unit tests for the Neural Harmonic Suppressor. The stage asks for a map. It changes nothing without a map or at strength 0. It lowers a 3rd harmonic by the map's share. It leaves a peak with no root below it alone, and leaves octaves alone when told to. It lowers nothing at 0 harmonics, and treats crossed mask settings as a step. Unit tests for the map: it builds for an empty track, a short track and silence; it rates a note's root above its 3rd harmonic; and it leaves frequencies outside its range alone.
+- Engine unit tests for the CQT stage outside a pipeline, as the map uses it: the network's settings give its 223 bins, and two stages on different threads with different windows don't disturb each other. The window used to be shared by every CQT stage. The stage-name test covers the new pipeline.
+- `smoke.ps1` expects Neural Constant-Q as the default and first in the pipeline list. With it active, a load cleared at once and two loads in a row must leave the engine working. A switch to it while playing must answer within a second, with analysis events still coming and no underruns.
 
 ## [0.3.0] - 2026-12-02
 
@@ -106,6 +120,6 @@ All notable changes to Adagio are recorded here. The format follows [Keep a Chan
 
 First release.
 
-[Unreleased]: https://github.com/Seank23/Adagio-Electron/compare/0.1.0...HEAD
+[0.3.1]: https://github.com/Seank23/Adagio-Electron/releases/tag/0.3.1
 [0.1.0]: https://github.com/Seank23/Adagio-Electron/releases/tag/0.1.0
 [0.3.0]: https://github.com/Seank23/Adagio-Electron/releases/tag/0.3.0
