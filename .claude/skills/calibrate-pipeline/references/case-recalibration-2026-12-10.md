@@ -88,3 +88,21 @@ adds 0.0006, which is noise. The key column falls when it is on (0.828 → 0.766
 suppressor's settings (`MASK_LOW`/`MASK_HIGH`, `ROOT_DB`, `MATCH_CENTS`, `HARMONICS`) have not been swept.
 
 Workspace: `campaign/constantQLearned/<track>/runs/`.
+
+## constantQLearned as shipped (2026-12-14)
+
+Its built-in defaults since 907ff50 are the transfer above with `MAX_FREQ` 2000 (the user's floor for every
+calibration run since this date: real high notes on other tracks) and the suppressor's own defaults (`SUPPRESS_OCTAVES`
+Yes). One engine run per track, each at its A4, frame 8192, hop 64; workspace `campaign/constantQLearned/` in the
+scratchpad.
+
+| Config | Mean | HDIYL | TOM | ITL | Cariño | Key (mean) | n/f |
+|---|---|---|---|---|---|---|---|
+| defaults | **0.756** | 0.784 | 0.766 | 0.767 | 0.705 | 0.754 | 9.7 / 8.9 / 9.3 / 10.1 |
+| defaults, `STRENGTH` 0 | 0.737 | 0.769 | 0.770 | 0.728 | 0.680 | 0.821 | 11.8 / 9.9 / 12.0 / 12.1 |
+
+`MAX_FREQ` 2000 costs 0.002 against the 1000 run above (0.758). The suppressor is worth +0.019 in the mean, as at the
+earlier defaults, and loses only on TOM (−0.004), all of it the key (0.914 → 0.714; its scale 0.952 → 0.803). On
+Cariño the key column falls 0.812 → 0.691 while its scale rises 0.502 → 0.765: the same pattern as offline, where with the
+scale right Scale Match named E♭ major or C minor rather than G minor (`NEURAL-SUPPRESSOR.md`, "Why the key drops";
+not checked with `diagnose.py` on these runs).
