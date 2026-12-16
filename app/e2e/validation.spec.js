@@ -376,9 +376,9 @@ test('tuning: a tone at 452.9 Hz is dropped at 440 and named A, in tune, at 452.
     const tuningError = page.getByTitle(/^Tuning error/);
     await expect(tuning).toHaveAttribute('aria-valuenow', '440');
 
-    // The tone is alone in digital silence. constantQ gates each peak against its local floor, with no level gate, so
-    // there it names the transform's leakage as notes too: the test runs on hps. Both built-ins accept a note up to
-    // 50 cents off, so every pitch is near enough to one: narrow it to 25 first.
+    // The tone is alone in digital silence. The constant-Q pipelines gate each peak against its local floor, with no
+    // level gate, so there they name the transform's leakage as notes too: the test runs on hps. Every built-in accepts a
+    // note up to 50 cents off, so every pitch is near enough to one: narrow it to 25 first.
     await page.getByRole('tab', { name: 'Settings' }).click();
     await shownPipeline(page).click();
     await page.getByText('Harmonic Product Spectrum', { exact: true }).click();
@@ -656,14 +656,14 @@ test('settings: a switch while playing refills the analysis, and the pipeline an
     const { userData } = session;
     await expect(engineIndicator(page)).toHaveText('Engine connected');
     // The engine writes the file half a second after it starts, with the default pipeline in force.
-    await expect.poll(() => readPipelines(userData)?.active).toBe('constantQ');
+    await expect.poll(() => readPipelines(userData)?.active).toBe('constantQLearned');
 
     await openFile(app, page, fixtures.chord);
     await button(page, 'Play').click();
     await expect(sidebarKey(page)).not.toHaveText('—');
 
     await settingsTab(page).click();
-    await expect(shownPipeline(page)).toHaveText('Constant-Q');
+    await expect(shownPipeline(page)).toHaveText('Neural Constant-Q');
     await expect(page.getByText('8 stages · changes apply immediately')).toBeVisible();
     // The chosen name covers antd's input, so the click lands on what shows.
     await shownPipeline(page).click();
