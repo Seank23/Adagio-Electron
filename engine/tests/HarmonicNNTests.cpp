@@ -1,5 +1,6 @@
 // HarmonicNN against PyTorch, on the fixture export.py wrote: a synthetic clip's CQT and the network's answers for it.
 #include "../src/Analysis/Neural/HarmonicNN.h"
+#include "../src/Analysis/Neural/ModelResource.h"
 
 #include <doctest/doctest.h>
 
@@ -13,12 +14,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-
-namespace Adagio
-{
-	extern const unsigned char HarmonicNNModel[];
-	extern const std::size_t HarmonicNNModelSize;
-}
 
 namespace
 {
@@ -122,13 +117,9 @@ TEST_CASE("the harmonic network gives the same answers in chunks as in one run")
 
 TEST_CASE("a damaged harmonic network model is refused")
 {
-	const std::vector<unsigned char> model(Adagio::HarmonicNNModel, Adagio::HarmonicNNModel + Adagio::HarmonicNNModelSize);
+	const std::span<const unsigned char> model = Adagio::LoadModelResource(L"HARMONICS");
 	CHECK_NOTHROW(HarmonicNN{ model });
-
-	CHECK_THROWS_AS(HarmonicNN{ std::span(model).first(8) }, std::runtime_error);                 // cut short in the header
-	CHECK_THROWS_AS(HarmonicNN{ std::span(model).first(model.size() - 4) }, std::runtime_error);   // one float missing
-
-	std::vector<unsigned char> newerFormat = model;
-	newerFormat[4] = 2;
-	CHECK_THROWS_AS(HarmonicNN{ newerFormat }, std::runtime_error);
+	CHECK_THROWS_AS(HarmonicNN{ model.first(8) }, std::runtime_error);
+	CHECK_THROWS_AS(HarmonicNN{ model.first(model.size() / 2) }, std::runtime_error);
+	CHECK_THROWS_AS(Adagio::LoadModelResource(L"NO_SUCH_MODEL"), std::runtime_error);
 }

@@ -25,11 +25,11 @@ set(ADAGIO_GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(MAKE_DIRECTORY ${ADAGIO_GENERATED_DIR})
 adagio_generate_protocol_header(${ADAGIO_PROTOCOL_JSON} ${ADAGIO_GENERATED_DIR}/Protocol.generated.h)
 
-include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedModel.cmake)
-adagio_embed_binary(
-    ${CMAKE_CURRENT_SOURCE_DIR}/models/harmonics-v2-dense.bin
-    ${ADAGIO_GENERATED_DIR}/HarmonicNNModel.cpp
-    HarmonicNNModel)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/OnnxRuntime.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ModelResources.cmake)
+set(ADAGIO_MODELS_RC ${ADAGIO_GENERATED_DIR}/Models.rc)
+adagio_generate_model_resources(${ADAGIO_MODELS_RC}
+    HARMONICS ${CMAKE_CURRENT_SOURCE_DIR}/models/harmonics-v2-dense.onnx)
 
 # Everything except main.cpp goes into AdagioCore so the test target can link the
 # engine without pulling in a second main(). AdagioEngine is the thin executable.
@@ -40,9 +40,9 @@ file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS
 list(REMOVE_ITEM ENGINE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
 
 add_library(AdagioCore STATIC ${ENGINE_SOURCES})
-target_sources(AdagioCore PRIVATE ${ADAGIO_GENERATED_DIR}/HarmonicNNModel.cpp)
-add_executable(AdagioEngine src/main.cpp)
+add_executable(AdagioEngine src/main.cpp ${ADAGIO_MODELS_RC})
 target_link_libraries(AdagioEngine PRIVATE AdagioCore)
+adagio_ship_runtime_files(AdagioEngine)
 
 # kfr only defaults KFR_ENABLE_DFT to ON under Clang; for MSVC it is OFF, which
 # drops the kfr_dft target entirely and leaves FFTProcessor's kfr::dft calls
@@ -143,7 +143,7 @@ endif()
 # ixwebsocket already exports its own include directory, so there is no need to
 # hardcode a path under build/_deps (which only existed for one build tree).
 target_include_directories(AdagioCore PUBLIC include ${ADAGIO_GENERATED_DIR} ${kfr_INCLUDE_DIRS})
-target_link_libraries(AdagioCore PUBLIC kfr_dft kfr_dsp kfr_io ixwebsocket nlohmann_json::nlohmann_json rubberband)
+target_link_libraries(AdagioCore PUBLIC kfr_dft kfr_dsp kfr_io ixwebsocket nlohmann_json::nlohmann_json rubberband onnxruntime)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src PREFIX "Source Files" FILES ${ENGINE_SOURCES})
 
@@ -158,7 +158,8 @@ if (ADAGIO_BUILD_TESTS)
     FetchContent_MakeAvailable(doctest)
 
     file(GLOB TEST_SOURCES CONFIGURE_DEPENDS tests/*.cpp)
-    add_executable(AdagioTests ${TEST_SOURCES})
+    add_executable(AdagioTests ${TEST_SOURCES} ${ADAGIO_MODELS_RC})
+    adagio_ship_runtime_files(AdagioTests)
     target_compile_definitions(AdagioTests PRIVATE ADAGIO_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     target_link_libraries(AdagioTests PRIVATE AdagioCore doctest::doctest)
 

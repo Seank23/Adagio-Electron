@@ -7,7 +7,7 @@
     "dev": "concurrently \"npm:dev:ui\" \"npm:dev:electron\"",
     "dev:ui": "cd ui && npm run dev",
     "dev:electron": "wait-on http://localhost:5173 && electron .",
-    "build:engine": "cmake --build ../engine/build --config Release && cmake -E make_directory engine-bin && cmake -E copy ../engine/build/Release/AdagioEngine.exe engine-bin/AdagioEngine.exe",
+    "build:engine": "cmake --build ../engine/build --config Release && cmake -E make_directory engine-bin && cd ../engine/build/Release && cmake -E copy AdagioEngine.exe onnxruntime.dll msvcp140.dll msvcp140_1.dll vcruntime140.dll vcruntime140_1.dll ../../../app/engine-bin",
     "build:ui": "cd ui && npm run build",
     "build": "npm run build:engine && npm run build:ui && electron-builder",
     "start": "electron .",
