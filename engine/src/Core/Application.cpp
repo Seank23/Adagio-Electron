@@ -8,6 +8,7 @@
 #include "Trace.h"
 #include "../Analysis/AnalysisPipeline.h"
 #include "../Analysis/AnalysisService.h"
+#include "../Analysis/OfflineAnalyser.h"
 #include "../Debug/Instrumentation.h"
 #include "../IO/AudioData.h"
 #include "../IO/FileIOService.h"
@@ -87,6 +88,7 @@ namespace Adagio
 
 		std::vector<std::string> warnings = m_PipelineStore.Load();
 		m_AnalysisService = std::make_unique<AnalysisService>(AnalysisService::BuildPipeline(*m_PipelineStore.GetActivePipeline(), warnings));
+		m_OfflineAnalyser = std::make_unique<OfflineAnalyser>();
 		LogWarnings(warnings);
 		RecordPipeline();
 	}
@@ -406,7 +408,8 @@ namespace Adagio
 			outError = "Could not open an audio output device.";
 			return false;
 		}
-		m_AnalysisService->Init(m_PcmFeeder, m_EngineParams.Analysis, m_PlaybackService.get());
+		m_OfflineAnalyser->Open(m_AudioData);
+		m_AnalysisService->Init(m_PcmFeeder, m_EngineParams.Analysis, m_PlaybackService.get(), m_OfflineAnalyser.get());
 
 		waveformThread.join();
 		m_WaveformFrames = std::move(waveformFrames);
@@ -420,6 +423,7 @@ namespace Adagio
 		try
 		{
 			m_AnalysisService->Reset();
+			m_OfflineAnalyser->Close();
 			m_PlaybackService->Reset();
 			m_PcmFeeder->Clear();
 			m_AudioData->Clear();

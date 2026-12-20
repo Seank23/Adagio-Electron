@@ -76,9 +76,15 @@ namespace Adagio
 		return std::move(result);
 	}
 
-	bool AnalysisPipeline::NeedsFundamentalMap() const
+	std::vector<std::string_view> AnalysisPipeline::RequiredOfflineAnalysis() const
 	{
-		return std::ranges::any_of(m_Stages, [](const std::unique_ptr<AnalysisStage>& stage) { return stage->NeedsFundamentalMap(); });
+		std::vector<std::string_view> names;
+		for (auto& stage : m_Stages)
+		{
+			for (auto name : stage->RequiredOfflineAnalysis())
+				names.push_back(name);
+		}
+		return names;
 	}
 
 	void AnalysisPipeline::ResetPersistentData()

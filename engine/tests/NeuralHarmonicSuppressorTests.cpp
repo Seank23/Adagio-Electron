@@ -4,6 +4,7 @@
 #include "../src/Analysis/AudioFrame.h"
 #include "../src/Analysis/FrequencyAxis.h"
 #include "../src/Analysis/Neural/FundamentalMap.h"
+#include "../src/Analysis/OfflineAnalyser.h"
 #include "../src/Analysis/Stages/NeuralHarmonicSuppressor.h"
 
 #include <doctest/doctest.h>
@@ -11,10 +12,13 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <string_view>
+#include <vector>
 
 namespace
 {
 	using Adagio::FundamentalMap;
+	using Adagio::OfflineAnalyser;
 
 	constexpr int BINS_PER_OCTAVE = 36;
 	constexpr int BIN_COUNT = 6 * BINS_PER_OCTAVE + 1;      // C2 to C8
@@ -52,13 +56,13 @@ namespace
 		return spectrum;
 	}
 
-	kfr::univector<float> Suppress(const kfr::univector<float>& spectrum, const FundamentalMap* map,
+	kfr::univector<float> Suppress(const kfr::univector<float>& spectrum, const OfflineAnalyser* offlineAnalyser,
 		const nlohmann::json& settings = nlohmann::json::object())
 	{
 		Adagio::AudioFrame frame;
 		frame.SampleRate = 8000;
 		frame.Timestamp = 1.0;
-		frame.FundamentalMap = map;
+		frame.OfflineAnalyser = offlineAnalyser;
 		Adagio::PersistentData persistent;
 		Adagio::AnalysisContext context{ frame, &persistent };
 		context.FreqAxis = std::make_unique<Adagio::LogFrequencyAxis>(C2Hz(), BINS_PER_OCTAVE);
@@ -71,11 +75,14 @@ namespace
 		return context.Magnitudes;
 	}
 
-	std::unique_ptr<FundamentalMap> UniformMap(float share)
+	// An analyser holding a map that gives every bin the same share. With no track open it keeps the map and runs nothing.
+	std::unique_ptr<OfflineAnalyser> UniformMap(float share)
 	{
 		auto map = std::make_unique<FundamentalMap>();
 		map->BuildUniform(2.0, share);
-		return map;
+		auto offlineAnalyser = std::make_unique<OfflineAnalyser>();
+		offlineAnalyser->Add(std::move(map));
+		return offlineAnalyser;
 	}
 
 	// Compared value by value: kfr's own == builds an expression rather than answering true or false.
@@ -93,14 +100,17 @@ namespace
 
 TEST_CASE("the neural suppressor asks for a map")
 {
-	// AnalysisService builds the map only for a pipeline with a stage that asks for one.
-	CHECK(Adagio::NeuralHarmonicSuppressor{}.NeedsFundamentalMap());
+	// AnalysisService has the offline analyser build the map only for a pipeline with a stage that asks for one.
+	CHECK(Adagio::NeuralHarmonicSuppressor{}.RequiredOfflineAnalysis() == std::vector<std::string_view>{ FundamentalMap::Name });
 }
 
 TEST_CASE("the neural suppressor changes nothing without a map, or at strength 0")
 {
 	const kfr::univector<float> spectrum = RootAndThirdHarmonic();
 	CHECK(Same(Suppress(spectrum, nullptr), spectrum));
+
+	const OfflineAnalyser withoutMap;
+	CHECK(Same(Suppress(spectrum, &withoutMap), spectrum));
 
 	const auto noneFundamental = UniformMap(0.0f);
 	CHECK(Same(Suppress(spectrum, noneFundamental.get(), { { "STRENGTH", 0.0f } }), spectrum));
@@ -161,4 +171,4 @@ TEST_CASE("the neural suppressor treats crossed mask settings as a step")
 	const nlohmann::json crossed = { { "MASK_LOW", 0.2f },{ "MASK_HIGH", 0.1f } };
 	const kfr::univector<float> result = Suppress(spectrum, halfway.get(), crossed);
 	CHECK(HeightLeft(spectrum, result, C3_THIRD_HARMONIC_BIN) == doctest::Approx(0.0f));   // 0.175 is under 0.2
-}
+}

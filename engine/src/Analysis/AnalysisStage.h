@@ -3,6 +3,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Adagio
 {
@@ -42,7 +43,7 @@ namespace Adagio
 		const nlohmann::json& GetSettingsSchema() const { return m_SettingsDefinition; }
 		const std::string& GetName() const { return m_Name; }
 
-		virtual bool NeedsFundamentalMap() const { return false; }
+		virtual std::vector<std::string_view> RequiredOfflineAnalysis() const { return {}; }
 
 	protected:
 		virtual nlohmann::json BuildSettingsSchema() const { return nlohmann::json::object(); }

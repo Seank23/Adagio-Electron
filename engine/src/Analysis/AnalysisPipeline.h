@@ -138,7 +138,7 @@ namespace Adagio
 
 		void AddStage(std::unique_ptr<AnalysisStage> stage);
 		std::unique_ptr<AnalysisResult> ProcessFrame(const AudioFrame& frame);
-		bool NeedsFundamentalMap() const;
+		std::vector<std::string_view> RequiredOfflineAnalysis() const;
 
 		void ResetPersistentData();
 

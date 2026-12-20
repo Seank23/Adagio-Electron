@@ -18,6 +18,7 @@ namespace Adagio
 	class FileIOService;
 	class PlaybackService;
 	class AnalysisService;
+	class OfflineAnalyser;
 
 	struct CommandOutcome
 	{
@@ -57,6 +58,7 @@ namespace Adagio
 		std::string m_TrackPath;
 		std::shared_ptr<AudioData> m_AudioData;
 		std::vector<std::string> m_WaveformFrames;
+		std::unique_ptr<OfflineAnalyser> m_OfflineAnalyser;
 
 		EngineParams m_EngineParams;
 		PipelineStore m_PipelineStore;

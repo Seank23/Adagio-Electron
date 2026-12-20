@@ -9,7 +9,7 @@
 #include "../Core/MessageQueue.h"
 #include "../IO/AudioData.h"
 #include "../IO/PlaybackService.h"
-#include "Neural/FundamentalMap.h"
+#include "OfflineAnalyser.h"
 
 #include <kfr/dsp.hpp>
 #include <nlohmann/json.hpp>
@@ -29,7 +29,7 @@ namespace Adagio
 	{
 	}
 
-	void AnalysisService::Init(std::shared_ptr<PcmFeeder> feeder, AnalysisParams params, const PlaybackService* playback)
+	void AnalysisService::Init(std::shared_ptr<PcmFeeder> feeder, AnalysisParams params, const PlaybackService* playback, OfflineAnalyser* offlineAnalyser)
 	{
 		StopAnalysis();
 		ClearTrackers();
@@ -39,10 +39,10 @@ namespace Adagio
 		m_Playback = playback;
 		m_Params = params;
 		m_AudioSource = m_Feeder->GetAudioSource();
-		m_FundamentalMap.reset();
+		m_OfflineAnalyser = offlineAnalyser;
 
 		LoadAnalysisBuffer();
-		BuildFundamentalMap();
+		RequireOfflineAnalysis();
 	}
 
 	void AnalysisService::SetParams(const AnalysisParams& params)
@@ -63,19 +63,18 @@ namespace Adagio
 
 	void AnalysisService::LoadAnalysisBuffer()
 	{
-		const kfr::univector<float> preprocessed = Preprocess(*m_AudioSource, m_Params.SampleRate);
-		m_AnalysisBuffer = std::make_unique<RingBuffer<float>>(preprocessed.size());
-		m_AnalysisBuffer->Write(preprocessed.data(), preprocessed.size());
+		auto samples = m_OfflineAnalyser->GetSamples((int)m_Params.SampleRate);
+		m_AnalysisBuffer = std::make_unique<RingBuffer<float>>(samples->size());
+		m_AnalysisBuffer->Write(samples->data(), samples->size());
 	}
 
-	void AnalysisService::BuildFundamentalMap()
+	void AnalysisService::RequireOfflineAnalysis()
 	{
-		if (m_FundamentalMap || !m_AudioSource || !m_Pipeline->NeedsFundamentalMap())
+		if (!m_OfflineAnalyser)
 			return;
 
-		m_FundamentalMap = std::make_unique<FundamentalMap>();
-		const kfr::univector<float> samples = Preprocess(*m_AudioSource, (float)FundamentalMap::SAMPLE_RATE);
-		m_FundamentalMap->StartAsync(std::vector<float>(samples.begin(), samples.end()));
+		for (auto name : m_Pipeline->RequiredOfflineAnalysis())
+			m_OfflineAnalyser->Require(name);
 	}
 
 	std::unique_ptr<AnalysisPipeline> AnalysisService::BuildPipeline(const PipelineDefinition& definition, std::vector<std::string>& outWarnings)
@@ -124,7 +123,7 @@ namespace Adagio
 		}
 
 		ClearTrackers();
-		BuildFundamentalMap();
+		RequireOfflineAnalysis();
 		if (wasRunning)
 			StartAnalysis();
 	}
@@ -152,7 +151,7 @@ namespace Adagio
 	void AnalysisService::Reset()
 	{
 		StopAnalysis();
-		m_FundamentalMap.reset();
+		m_OfflineAnalyser = nullptr;
 		m_Feeder.reset();
 		m_Playback = nullptr;
 		m_Params = AnalysisParams{};
@@ -273,8 +272,8 @@ namespace Adagio
 	{
 		const double playhead = EstimatePlayhead();
 
-		if (m_FundamentalMap && m_Pipeline->NeedsFundamentalMap())
-			m_FundamentalMap->WaitFor(playhead);
+		for (auto name : m_Pipeline->RequiredOfflineAnalysis())
+			m_OfflineAnalyser->Find(name)->WaitFor(playhead);
 
 		// An on-demand frame covers no playback, but weighting it by zero would leave the key blank after a paused seek.
 		std::unique_ptr<AnalysisResult> result = ProcessFrameAt(EstimatePlayhead(), m_Params.HopSize / (double)m_Params.SampleRate);
@@ -332,11 +331,11 @@ namespace Adagio
 		frame.Timestamp = sourceSeconds;
 		frame.DeltaTime = deltaTime;
 		frame.Samples = samples;
-		frame.FundamentalMap = m_FundamentalMap.get();
+		frame.OfflineAnalyser = m_OfflineAnalyser;
 		return m_Pipeline->ProcessFrame(frame);
 	}
 
-	kfr::univector<float> AnalysisService::Preprocess(const AudioData& source, float sampleRate)
+	kfr::univector<float> AnalysisService::Preprocess(const AudioData& source, float sampleRate, std::stop_token stopToken)
 	{
 		const auto& sourcePcm = source.PCMData;
 		const size_t sourceSamples = source.SamplesPerChannel;
@@ -378,7 +377,21 @@ namespace Adagio
 		const size_t delay = (size_t)std::lround(resampler.get_fractional_delay());
 		mono.resize(sourceSamples + (size_t)std::ceil((delay + 1) * source.SampleRate / sampleRate), 0.0f);
 		kfr::univector<float> delayed(resampler.output_size_for_input(mono.size()));
-		resampler.process(delayed, mono);
+
+		constexpr size_t BLOCK_SIZE = 65536;
+		for (size_t written = 0, read = 0; written < delayed.size();)
+		{
+			if (stopToken.stop_requested())
+				return {};
+
+			const size_t countThisBlock = std::min(BLOCK_SIZE, delayed.size() - written);
+			const size_t needed = (size_t)resampler.input_size_for_output(countThisBlock);
+			kfr::univector<float, 0> block = delayed.slice(written, countThisBlock);
+			resampler.process(block, mono.slice(read, needed));
+			written += countThisBlock;
+			read += needed;
+		}
+
 		return kfr::univector<float>(delayed.begin() + delay, delayed.begin() + delay + outputSamples);
 	}
 

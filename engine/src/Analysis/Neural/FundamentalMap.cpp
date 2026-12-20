@@ -3,12 +3,11 @@
 #include "../AnalysisPipeline.h"
 #include "../AudioFrame.h"
 #include "../Stages/CQTProcessor.h"
+#include "../OfflineProcessor.h"
 
 #include <algorithm>
 #include <cmath>
 #include <span>
-#include <exception>
-#include <iostream>
 
 namespace Adagio
 {
@@ -40,55 +39,62 @@ namespace Adagio
 		}
 	}
 
-	void FundamentalMap::Build(std::vector<float> samples)
-	{
-		Prepare(std::move(samples));
-		CQTProcessor cqt = MakeCqt();
-		ComputeSpectra(0, m_NumFrames, cqt);
-
-		m_Levels = HarmonicNN::LoudnessLevels(m_LoudestBinDb);
-		for (int chunk = 0; chunk < m_NumChunks; chunk++)
-			ComputeChunk(chunk);
-	}
-
 	void FundamentalMap::BuildUniform(double seconds, float presence)
 	{
-		Prepare(std::vector<float>((size_t)(seconds * SAMPLE_RATE), 0.0f));
+		Prepare((size_t)(seconds * SAMPLE_RATE));
 		std::fill(m_FundementalPresence.begin(), m_FundementalPresence.end(), ToByte(presence));
 
 		for (int chunk = 0; chunk < m_NumChunks; chunk++)
 			m_ChunkReady[chunk].store(true, std::memory_order_release);
 	}
 
-	void FundamentalMap::StartAsync(std::vector<float> samples)
+	void FundamentalMap::Run(std::span<const float> samples, std::stop_token stopToken)
 	{
-		Prepare(std::move(samples));
+		Prepare(samples.size());
 
-		m_Builder = std::jthread([this](std::stop_token stopToken)
+		constexpr int BLOCK_FRAMES = 64;
+		std::vector<CQTProcessor> workers(WorkerCount(), MakeCqt());
+		int count = (m_NumFrames + BLOCK_FRAMES - 1) / BLOCK_FRAMES;
+		Parallelise(count, stopToken, [&](int worker, int block)
 			{
-				try
-				{
-					BuildInBackground(stopToken);
-				}
-				catch (const std::exception& error)
-				{
-					std::cerr << "Couldn't build the neural suppressor's map: " << error.what() << "\n" << std::flush;
-				}
-				ReleaseUnfinishedChunks();
+				ComputeSpectra(samples, block * BLOCK_FRAMES, std::min(m_NumFrames, (block + 1) * BLOCK_FRAMES), workers[worker]);
 			});
+
+		if (stopToken.stop_requested())
+			return;
+
+		m_Levels = HarmonicNN::LoudnessLevels(m_LoudestBinDb);
+		Parallelise(m_NumChunks, stopToken, [&](int, int chunk) { ComputeChunk(chunk); });
+	}
+
+	void FundamentalMap::OnRunEnded(const std::string & error)
+	{
+		for (int chunk = 0; chunk < m_NumChunks; chunk++)
+		{
+			if (m_ChunkReady[chunk].load(std::memory_order_acquire))
+				continue;
+
+			const int firstFrame = chunk * CHUNK_FRAMES;
+			const int frameCount = std::min(CHUNK_FRAMES, m_NumFrames - firstFrame);
+			std::fill_n(m_FundementalPresence.begin() + (size_t)firstFrame * HarmonicNN::NUM_BINS, (size_t)frameCount * HarmonicNN::NUM_BINS, (uint8_t)255);
+
+			m_ChunkReady[chunk].store(true, std::memory_order_release);
+			m_ChunkReady[chunk].notify_all();
+		}
+		m_Prepared.store(true, std::memory_order_release);
+		m_Prepared.notify_all();
 	}
 
 	void FundamentalMap::WaitFor(double seconds) const
 	{
-		if (m_NumFrames == 0)
-			return;
-
-		m_ChunkReady[FrameAt(seconds) / CHUNK_FRAMES].wait(false, std::memory_order_acquire);
+		m_Prepared.wait(false, std::memory_order_acquire);
+		if (m_NumFrames > 0)
+			m_ChunkReady[FrameAt(seconds) / CHUNK_FRAMES].wait(false, std::memory_order_acquire);
 	}
 
 	bool FundamentalMap::Covers(double seconds) const
 	{
-		if (m_NumFrames == 0)
+		if (!m_Prepared.load(std::memory_order_acquire) || m_NumFrames == 0)
 			return false;
 		return m_ChunkReady[FrameAt(seconds) / CHUNK_FRAMES].load(std::memory_order_acquire);
 	}
@@ -109,18 +115,23 @@ namespace Adagio
 		return largest / 255.0f;
 	}
 
-	void FundamentalMap::Prepare(std::vector<float> samples)
+	void FundamentalMap::Prepare(size_t sampleCount)
 	{
-		m_Samples = std::move(samples);
-		m_NumFrames = (int)(m_Samples.size() / HOP_SIZE) + 1;
-		m_NumChunks = (m_NumFrames + CHUNK_FRAMES - 1) / CHUNK_FRAMES;
-		m_SpectrumDb.assign((size_t)m_NumFrames * HarmonicNN::NUM_BINS, 0.0f);
-		m_LoudestBinDb.assign(m_NumFrames, 0.0f);
-		m_FundementalPresence.assign((size_t)m_NumFrames * HarmonicNN::NUM_BINS, 255);
-		m_ChunkReady = std::make_unique<std::atomic<bool>[]>(m_NumChunks);
+		const int numFrames = (int)(sampleCount / HOP_SIZE) + 1;
+		const int numChunks = (numFrames + CHUNK_FRAMES - 1) / CHUNK_FRAMES;
+
+		m_SpectrumDb.assign((size_t)numFrames * HarmonicNN::NUM_BINS, 0.0f);
+		m_LoudestBinDb.assign(numFrames, 0.0f);
+		m_FundementalPresence.assign((size_t)numFrames * HarmonicNN::NUM_BINS, 255);
+		m_ChunkReady = std::make_unique<std::atomic<bool>[]>(numChunks);
+
+		m_NumFrames = numFrames;
+		m_NumChunks = numChunks;
+		m_Prepared.store(true, std::memory_order_release);
+		m_Prepared.notify_all();
 	}
 
-	void FundamentalMap::ComputeSpectra(int startFrame, int endFrame, CQTProcessor & processor)
+	void FundamentalMap::ComputeSpectra(std::span<const float> samples, int startFrame, int endFrame, CQTProcessor & processor)
 	{
 		AudioFrame audioFrame;
 		audioFrame.SampleRate = SAMPLE_RATE;
@@ -130,11 +141,11 @@ namespace Adagio
 		for (int frame = startFrame; frame < endFrame; frame++)
 		{
 			const size_t startSample = (size_t)std::max(0, frame * HOP_SIZE - FRAME_LENGTH / 2);
-			const size_t available = startSample < m_Samples.size() ? std::min((size_t)FRAME_LENGTH, m_Samples.size() - startSample) : 0;
+			const size_t available = startSample < samples.size() ? std::min((size_t)FRAME_LENGTH, samples.size() - startSample) : 0;
 
 			std::fill(context.Samples.begin(), context.Samples.end(), 0.0f);
 			if (available > 0)
-				std::copy_n(m_Samples.begin() + startSample, available, context.Samples.begin());
+				std::copy_n(samples.begin() + startSample, available, context.Samples.begin());
 
 			processor.Execute(&context);
 			const std::span<const float> magnitudes(context.Magnitudes.data(), context.Magnitudes.size());
@@ -157,69 +168,6 @@ namespace Adagio
 
 		m_ChunkReady[chunk].store(true, std::memory_order_release);
 		m_ChunkReady[chunk].notify_all();
-	}
-
-	void FundamentalMap::BuildInBackground(std::stop_token stopToken)
-	{
-		const int numWorkers = std::clamp((int)std::thread::hardware_concurrency() / 2, 1, 4);
-		std::atomic<bool> failed{ false };
-
-		auto runOnWorkers = [&](int itemCount, const auto& work)
-			{
-				std::atomic<int> nextItem{ 0 };
-				std::vector<std::jthread> workers;
-
-				for (int worker = 0; worker < numWorkers; worker++)
-				{
-					workers.emplace_back([&, worker]()
-						{
-							try
-							{
-								for (int item = nextItem++; item < itemCount; item = nextItem++)
-								{
-									if (stopToken.stop_requested() || failed)
-										return;
-									work(worker, item);
-								}
-							}
-							catch (const std::exception& error)
-							{
-								failed = true;
-								std::cerr << "Couldn't build the neural suppressor's map: " << error.what() << "\n" << std::flush;
-							}
-						});
-				}
-			};
-
-		constexpr int BLOCK_FRAMES = 64;
-		std::vector<CQTProcessor> processors(numWorkers, MakeCqt());
-		const int numBlocks = (m_NumFrames + BLOCK_FRAMES - 1) / BLOCK_FRAMES;
-
-		runOnWorkers(numBlocks, [&](int worker, int block)
-			{
-				ComputeSpectra(block * BLOCK_FRAMES, std::min(m_NumFrames, (block + 1) * BLOCK_FRAMES), processors[worker]);
-			});
-		if (failed || stopToken.stop_requested())
-			return;
-
-		m_Levels = HarmonicNN::LoudnessLevels(m_LoudestBinDb);
-
-		runOnWorkers(m_NumChunks, [&](int, int chunk) { ComputeChunk(chunk); });
-	}
-
-	void FundamentalMap::ReleaseUnfinishedChunks()
-	{
-		for (int chunk = 0; chunk < m_NumChunks; chunk++)
-		{
-			if (m_ChunkReady[chunk].load(std::memory_order_acquire))
-				continue;
-
-			const int firstFrame = chunk * CHUNK_FRAMES;
-			const int frameCount = std::min(CHUNK_FRAMES, m_NumFrames - firstFrame);
-			std::fill_n(m_FundementalPresence.begin() + (size_t)firstFrame * HarmonicNN::NUM_BINS, (size_t)frameCount * HarmonicNN::NUM_BINS, (uint8_t)255);
-			m_ChunkReady[chunk].store(true, std::memory_order_release);
-			m_ChunkReady[chunk].notify_all();
-		}
 	}
 
 	int FundamentalMap::FrameAt(double seconds) const

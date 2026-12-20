@@ -3,6 +3,7 @@
 #include "../AnalysisPipeline.h"
 #include "../AnalysisUtils.h"
 #include "../Neural/FundamentalMap.h"
+#include "../OfflineAnalyser.h"
 
 #include <algorithm>
 
@@ -27,11 +28,12 @@ namespace Adagio
 		static constexpr std::string_view Name = "NeuralHarmonicSuppressor";
 		std::string_view GetStageName() const override { return Name; }
 
-		bool NeedsFundamentalMap() const override { return true; }
+		std::vector<std::string_view> RequiredOfflineAnalysis() const override { return { FundamentalMap::Name }; }
 
 		virtual void Execute(AnalysisContext* context) override
 		{
-			const FundamentalMap* fundamentalMap = context->Frame.FundamentalMap;
+			const OfflineAnalyser* offlineAnalyser = context->Frame.OfflineAnalyser;
+			const FundamentalMap* fundamentalMap = offlineAnalyser ? offlineAnalyser->Find<FundamentalMap>() : nullptr;
 			const double time = context->Frame.Timestamp;
 
 			if (fundamentalMap == nullptr || m_Settings.STRENGTH <= 0.0f || !context->FreqAxis || !context->FreqAxis->IsLog() || !fundamentalMap->Covers(time))

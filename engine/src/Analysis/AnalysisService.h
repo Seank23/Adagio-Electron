@@ -11,6 +11,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <stop_token>
 
 namespace Adagio
 {
@@ -21,7 +22,7 @@ namespace Adagio
 	class AnalysisPipeline;
 	class AudioData;
 	class PlaybackService;
-	class FundamentalMap;
+	class OfflineAnalyser;
 
 	template<typename T>
 	class RingBuffer;
@@ -32,7 +33,7 @@ namespace Adagio
 		explicit AnalysisService(std::unique_ptr<AnalysisPipeline> pipeline);
 		~AnalysisService();
 
-		void Init(std::shared_ptr<PcmFeeder> feeder, AnalysisParams params, const PlaybackService* playback);
+		void Init(std::shared_ptr<PcmFeeder> feeder, AnalysisParams params, const PlaybackService* playback, OfflineAnalyser* offlineAnalyser);
 		void SetParams(const AnalysisParams& params);
 		void Reset();
 		void StartAnalysis();
@@ -51,7 +52,7 @@ namespace Adagio
 
 		static double ExtrapolatePlayhead(double playbackTime, double lastFrameTimestamp, double now, double speed, bool playing);
 		static std::unique_ptr<AnalysisPipeline> BuildPipeline(const PipelineDefinition& definition, std::vector<std::string>& outWarnings);
-		static kfr::univector<float> Preprocess(const AudioData& source, float sampleRate);
+		static kfr::univector<float> Preprocess(const AudioData& source, float sampleRate, std::stop_token stopToken = {});
 
 		static nlohmann::json ParamsJson(const AnalysisParams& params);
 
@@ -63,7 +64,7 @@ namespace Adagio
 
 		void ClearTrackers();
 		void LoadAnalysisBuffer();
-		void BuildFundamentalMap();
+		void RequireOfflineAnalysis();
 		double EstimatePlayhead() const;
 		std::unique_ptr<AnalysisResult> ProcessFrameAt(double sourceSeconds, double deltaTime);
 		void PublishCurrentFrame();
@@ -76,7 +77,8 @@ namespace Adagio
 		std::unique_ptr<AnalysisPipeline> m_Pipeline;
 		std::shared_ptr<AudioData> m_AudioSource;
 		std::unique_ptr<RingBuffer<float>> m_AnalysisBuffer;
-		std::unique_ptr<FundamentalMap> m_FundamentalMap;
+		
+		OfflineAnalyser* m_OfflineAnalyser = nullptr;
 
 		AnalysisParams m_Params;
 

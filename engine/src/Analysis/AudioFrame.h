@@ -3,7 +3,7 @@
 
 namespace Adagio
 {
-	class FundamentalMap;
+	class OfflineAnalyser;
 
 	struct AudioFrame
 	{
@@ -13,6 +13,6 @@ namespace Adagio
 		double Timestamp = 0.0;
 		double DeltaTime = 0.0;
 		kfr::univector<float> Samples;
-		const FundamentalMap* FundamentalMap = nullptr;
+		const OfflineAnalyser* OfflineAnalyser = nullptr;
 	};
 }
