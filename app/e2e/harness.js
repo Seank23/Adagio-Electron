@@ -17,6 +17,13 @@ const { limits } = require('../../protocol/protocol.json');
 const HOP_MS = limits.hopSizeDefault / limits.sampleRateDefault * 1000;
 
 const writeWav = (file, seconds, partials) => {
+    const total = partials.reduce((sum, [, amplitude]) => sum + amplitude, 0);
+    return writeSamples(file, seconds, t =>
+        partials.reduce((sum, [hz, amplitude]) => sum + amplitude * Math.sin(2 * Math.PI * hz * t), 0) / total);
+};
+
+// A 16-bit mono WAV of sampleAt(seconds), which stays within ±1.
+const writeSamples = (file, seconds, sampleAt) => {
     const frames = Math.round(seconds * SAMPLE_RATE);
     const buffer = Buffer.alloc(44 + frames * 2);
     buffer.write('RIFF', 0, 'ascii');
@@ -31,13 +38,11 @@ const writeWav = (file, seconds, partials) => {
     buffer.writeUInt16LE(16, 34);
     buffer.write('data', 36, 'ascii');
     buffer.writeUInt32LE(frames * 2, 40);
-    const total = partials.reduce((sum, [, amplitude]) => sum + amplitude, 0);
     for (let i = 0; i < frames; i++) {
         const t = i / SAMPLE_RATE;
         // A short fade at each end, so the edges don't click into the spectrum.
         const fade = Math.min(1, t / 0.02, (seconds - t) / 0.02);
-        const value = partials.reduce((sum, [hz, amplitude]) => sum + amplitude * Math.sin(2 * Math.PI * hz * t), 0);
-        buffer.writeInt16LE(Math.round(0.6 * 32767 * fade * value / total), 44 + i * 2);
+        buffer.writeInt16LE(Math.round(0.6 * 32767 * fade * sampleAt(t)), 44 + i * 2);
     }
     fs.writeFileSync(file, buffer);
     return file;
@@ -45,6 +50,23 @@ const writeWav = (file, seconds, partials) => {
 
 // A C major chord with a bass C: something for the key, the chord and the keyboard.
 const C_MAJOR = [[130.81, 1], [261.63, 1], [329.63, 0.8], [392.0, 0.8]];
+
+// A plain rock beat in 4/4 at 120 BPM from the first sample: kick on 1 and 3, snare on 2 and 4, hats on the eighths,
+// and a bass note that changes every bar. A beat is half a second and a bar two.
+const DRUM_BPM = 120;
+const BASS_HZ = [55, 73.42, 65.41, 49];
+const drumsAt = t => {
+    const beat = Math.floor(t * 2);
+    const inBeat = t - beat / 2;
+    const inBar = t % 2;
+    const inEighth = t % 0.25;
+    const noise = Math.random() * 2 - 1;
+    const kick = Math.sin(2 * Math.PI * (50 * inBeat + 3 * (1 - Math.exp(-inBeat / 0.03)))) * Math.exp(-inBeat / 0.08);
+    const drum = beat % 2 === 0 ? (beat % 4 === 0 ? 0.5 : 0.3) * kick : 0.25 * noise * Math.exp(-inBeat / 0.05);
+    const hat = 0.08 * noise * Math.exp(-inEighth / 0.012);
+    const bass = 0.2 * Math.sin(2 * Math.PI * BASS_HZ[Math.floor(t / 2) % 4] * inBar) * Math.exp(-inBar);
+    return drum + hat + bass;
+};
 
 const makeFixtures = () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adagio-e2e-'));
@@ -54,6 +76,7 @@ const makeFixtures = () => {
         short: writeWav(path.join(dir, 'Short.wav'), 1.5, C_MAJOR),
         // A4 a quarter tone sharp: dropped at 440, named A at 452.9.
         sharp: writeWav(path.join(dir, 'A4 sharp.wav'), 20, [[452.9, 1]]),
+        drums: writeSamples(path.join(dir, 'Drums.wav'), 30, drumsAt),
         text: (() => {
             const file = path.join(dir, 'notes.txt');
             fs.writeFileSync(file, 'not audio');
@@ -194,6 +217,6 @@ const pitchClassRows = page => page.getByRole('tabpanel').evaluate(panel => {
 });
 
 module.exports = {
-    HOP_MS, SAMPLE_RATE, button, close, engineIndicator, inkOf, launch, makeFixtures, makeUserData, openFile,
+    DRUM_BPM, HOP_MS, SAMPLE_RATE, button, close, engineIndicator, inkOf, launch, makeFixtures, makeUserData, openFile,
     pitchClassRows, readout, removeUserData, resize, snapshot, startEngine, stepFrames, stubOpenDialog, tap,
 };

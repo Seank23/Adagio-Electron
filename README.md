@@ -17,7 +17,8 @@ You need Windows 10 or 11 (x64), a CPU with AVX2 (Intel since 2013, AMD since 20
 Open a WAV, MP3 or FLAC file with **Open…** or Ctrl+O, or drop one on the window.
 
 - **Playback**: any speed from 20% to 100% at the original pitch, with volume and repeat.
-- **Timeline**: click the waveform to seek. On the overview, drag up or down to zoom and sideways to pan. **Follow** keeps the playhead in view.
+- **Timeline**: click the waveform to seek. On the overview, drag up or down to zoom and sideways to pan. **Follow** keeps the playhead in view. **Time / Bars** switches the ruler to bar numbers once the beats are found.
+- **Beats**: the bar and beat at the playhead, the tempo around it and the meter, found a few seconds after a track opens. The meter is chosen between 3 and 4 beats a bar. If the beats are wrong, click the meter to set 2 to 7 beats a bar, halve or double the tempo, or narrow the tempo range. Corrections last until the track is closed.
 - **Spectrum**: the live spectrum on a log frequency axis, in decibels or linear, with the detected notes marked and the likeliest chord in the corner.
 - **Note activity**: a piano keyboard lined up under the spectrum, lit by the notes heard in the last moment.
 - **Key**: the detected key and how strongly each pitch class has sounded, weighted towards the last 50 seconds. With either Constant-Q pipeline it also names modes (Dorian, Phrygian, Lydian and Mixolydian) once it has heard 30 seconds.

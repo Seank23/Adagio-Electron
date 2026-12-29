@@ -11,6 +11,7 @@ import { setStatusMessage, setConnectionState, setEngineStatus } from '../store/
 import { EVENT_TYPE } from '../utils/utils';
 import { setAnalysisData, resetAnalysis } from '../store/analysisSlice';
 import { setSchema } from '../store/pipelineSlice';
+import { awaitBeats, clearBeats, setBeats } from '../store/beatsSlice';
 
 export default function EngineEventRouter() {
     const dispatch = useDispatch();
@@ -26,7 +27,8 @@ export default function EngineEventRouter() {
     // ask once. This is what makes a reload, or a reconnect to an engine that is
     // already playing, show the truth instead of an empty transport. The waveform went
     // out once with the load, so with a file open it is asked for too: its frames are
-    // staged as they arrive and published on the reply, which comes after them.
+    // staged as they arrive and published on the reply, which comes after them. So are the
+    // beats, whose event also goes out once.
     useEffect(() => {
         if (connectionState !== CONNECTION_STATE.CONNECTED)
             return;
@@ -58,6 +60,12 @@ export default function EngineEventRouter() {
                     if (reply.ok)
                         commitWaveform();
                 });
+                commands.getBeats().then(reply => {
+                    if (!cancelled && reply.ok)
+                        dispatch(setBeats(reply.value));
+                });
+            } else {
+                dispatch(clearBeats());
             }
             restoreEngineParams(result.value);
         });
@@ -85,6 +93,8 @@ export default function EngineEventRouter() {
         case EVENT_TYPE.FILE_LOADED: {
             commitWaveform();
             resetSpectrum();
+            // The engine stops the last track's beat analysis before this event, so no older beats can follow it.
+            dispatch(awaitBeats());
             dispatch(setDuration(msg?.value?.duration));
             const schema = await commands.getAnalysisSchema();
             if (schema.ok)
@@ -93,6 +103,7 @@ export default function EngineEventRouter() {
         }
         case EVENT_TYPE.FILE_CLOSED:
             clearFrames();
+            dispatch(clearBeats());
             dispatch(setStatusMessage({ type: 'info', message: 'Audio file closed' }));
             dispatch(resetPlayback());
             dispatch(setDuration(0));
@@ -120,6 +131,9 @@ export default function EngineEventRouter() {
         case EVENT_TYPE.ANALYSIS_RESET:
             resetSpectrum();
             dispatch(resetAnalysis());
+            break;
+        case EVENT_TYPE.BEATS:
+            dispatch(setBeats(msg?.value));
             break;
         default:
             break;

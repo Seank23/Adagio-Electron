@@ -22,7 +22,7 @@ directory back in. An engine a test starts by hand gets no `--pipelines=`, so it
 `pipelines.json` beside `engine/build/Release/AdagioEngine.exe`.
 
 The fixtures are WAV files generated at 48 kHz in a temp directory: a C major chord (40 s
-and 1.5 s) and a 452.9 Hz tone. At 48 kHz one analysis hop is a whole number of samples at
+and 1.5 s), a 452.9 Hz tone, and 30 s of drums and bass in 4/4 at 120 BPM. At 48 kHz one analysis hop is a whole number of samples at
 every rate and hop `protocol.json` allows, so the step test reads the default hop from there
 and each step moves the readout by exactly one hop (16 ms at 8 kHz and 128).
 
@@ -45,7 +45,8 @@ and each step moves the readout by exactly one hop (16 ms at 8 kHz and 128).
 | Preferences | preferences: Ctrl+, and the cog open them… · preferences survive a restart… · preferences reach an engine started by hand… |
 | Stage settings | settings: a switch while playing refills the analysis, and the pipeline and its values survive a restart… |
 
-Also covered beyond §7: the engine starts at 20% volume, and a seek keeps the analysis.
+Also covered beyond §7: the engine starts at 20% volume, a seek keeps the analysis, and the beats
+(found, corrected with hints, counted on the ruler, and back after a reload).
 
 ## Still checked by hand
 

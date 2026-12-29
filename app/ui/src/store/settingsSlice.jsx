@@ -10,6 +10,8 @@ const settingsSlice = createSlice({
         follow: true,
         sidebarTab: 'analysis',
         openStages: [],
+        // What the timeline ruler counts: 'time', or 'bars' once the track's beats are in.
+        rulerUnit: 'time',
     },
     reducers: {
         setShowDecibels: (state, action) => {
@@ -27,6 +29,9 @@ const settingsSlice = createSlice({
         setSidebarTab: (state, action) => {
             state.sidebarTab = action.payload;
         },
+        setRulerUnit: (state, action) => {
+            state.rulerUnit = action.payload;
+        },
         toggleStage: (state, action) => {
             const name = action.payload;
             state.openStages = state.openStages.includes(name)
@@ -36,5 +41,7 @@ const settingsSlice = createSlice({
     },
 });
 
-export const { setShowDecibels, setThemeMode, toggleRepeat, toggleFollow, setSidebarTab, toggleStage } = settingsSlice.actions;
+export const {
+    setShowDecibels, setThemeMode, toggleRepeat, toggleFollow, setSidebarTab, setRulerUnit, toggleStage,
+} = settingsSlice.actions;
 export default settingsSlice.reducer;

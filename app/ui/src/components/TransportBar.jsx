@@ -8,6 +8,7 @@ import Caption from './controls/Caption';
 import Divider from './controls/Divider';
 import Readout from './controls/Readout';
 import EngineSlider from './controls/EngineSlider';
+import BeatReadouts from './BeatReadouts';
 import { selectIsFileOpen } from '../store/playbackSlice';
 import { toggleFollow, toggleRepeat } from '../store/settingsSlice';
 import { LIMITS } from '../utils/protocol';
@@ -45,9 +46,10 @@ const TransportBar = () => {
                 <Divider height={26} />
                 <Readout caption="Length" muted>{isFileOpen ? formatClock(duration) : '--:--.---'}</Readout>
             </TimeDisplay>
+            {isFileOpen && <BeatReadouts />}
             <Divider />
             <Group inert={!isFileOpen}>
-                <Caption>Speed</Caption>
+                <GroupCaption>Speed</GroupCaption>
                 <EngineSlider
                     icon={<Gauge size={16} />}
                     label="Speed"
@@ -70,7 +72,7 @@ const TransportBar = () => {
             </Group>
             <Divider />
             <Group>
-                <Caption>Volume</Caption>
+                <GroupCaption>Volume</GroupCaption>
                 <EngineSlider
                     icon={<Volume2 size={16} />}
                     label="Volume"
@@ -111,11 +113,19 @@ const PositionReadout = () => {
     return <Readout caption="Position">{formatClock(currentTime)}</Readout>;
 };
 
+// Below this the whole row doesn't fit, so it closes up and drops the words its icons already say.
+const NARROW = '@media (max-width: 1280px)';
+
 const Bar = Styled(Panel)`
     flex-direction: row;
     align-items: center;
     gap: 18px;
     padding: 0 16px;
+    ${NARROW} { gap: 12px; }
+`;
+
+const GroupCaption = Styled(Caption)`
+    ${NARROW} { display: none; }
 `;
 
 const TimeDisplay = Styled('div', { shouldForwardProp: prop => prop !== 'dimmed' })`
@@ -158,6 +168,7 @@ const Modes = Styled.div`
 const ModeLabel = Styled.span`
     font: 500 11px/1 var(--font-ui);
     color: var(--text-secondary);
+    ${NARROW} { display: none; }
 `;
 
 // The hints take what room is left and give way first. They wrap rather than shrink,

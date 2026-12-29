@@ -1,14 +1,19 @@
 import { useCallback, useRef } from 'react';
 import Styled from '@emotion/styled';
+import { useDispatch, useSelector } from 'react-redux';
 import { Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
 import { Panel, PanelHeader, Spacer } from './Panel';
 import IconButton from './controls/IconButton';
+import Segmented from './controls/Segmented';
 import AudioTimeline from './AudioTimeline';
 import TimelineOverview from './TimelineOverview';
 import TimelineRuler from './TimelineRuler';
 import { formatDuration } from '../utils/format';
+import { setRulerUnit } from '../store/settingsSlice';
+import { selectBeatsReady } from '../store/beatsSlice';
 
 const BUTTON_ZOOM = 1.5;
+const RULER_UNITS = [{ value: 'time', label: 'Time' }, { value: 'bars', label: 'Bars' }];
 
 const formatRange = ({ start, end }) =>
     `${formatDuration(start)} – ${formatDuration(end)}`;
@@ -16,6 +21,9 @@ const formatRange = ({ start, end }) =>
 // The view changes on every frame of a drag, so the range text and the overview are
 // updated through refs rather than state.
 const TimelinePanel = () => {
+    const dispatch = useDispatch();
+    const rulerUnit = useSelector(state => state.settings.rulerUnit);
+    const beatsReady = useSelector(selectBeatsReady);
     const apiRef = useRef(null);
     const viewRef = useRef(null);
     const rangeRef = useRef(null);
@@ -36,6 +44,13 @@ const TimelinePanel = () => {
                 <Range ref={rangeRef} />
                 <Spacer />
                 <Hint>Drag the overview ↕ to zoom · ↔ to pan</Hint>
+                <Segmented
+                    label="Ruler"
+                    options={RULER_UNITS}
+                    value={beatsReady ? rulerUnit : 'time'}
+                    disabled={!beatsReady}
+                    onChange={unit => dispatch(setRulerUnit(unit))}
+                />
                 <Actions>
                     <IconButton label="Zoom in" icon={<ZoomIn size={16} />} onClick={() => apiRef.current?.zoomBy(BUTTON_ZOOM)} />
                     <IconButton label="Zoom out" icon={<ZoomOut size={16} />} onClick={() => apiRef.current?.zoomBy(1 / BUTTON_ZOOM)} />

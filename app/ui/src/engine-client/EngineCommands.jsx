@@ -21,4 +21,7 @@ export const createEngineCommands = engine => ({
     setEngineParams: params => engine.request(COMMAND.SET_ENGINE_PARAMS, params),
     status: () => engine.request(COMMAND.STATUS),
     getWaveform: () => engine.request(COMMAND.GET_WAVEFORM),
+    getBeats: () => engine.request(COMMAND.GET_BEATS),
+    // { beatsPerBar, minBpm, maxBpm }; one left out goes back to its default. Answers the beats, tracked again.
+    setBeatHints: hints => engine.request(COMMAND.SET_BEAT_HINTS, hints),
 });

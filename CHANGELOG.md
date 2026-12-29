@@ -2,6 +2,12 @@
 
 All notable changes to Adagio are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Adagio uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Beats, bars, tempo and meter.** A few seconds after a track opens, the transport bar shows the bar and beat at the playhead, the tempo around it and the meter. The meter is chosen between 3 and 4 beats a bar. Clicking it corrects the beats for that track: 2 to 7 beats a bar, half or double tempo, or a tempo range. The timeline's ruler can count bars instead of time.
+
 ## [0.3.1]
 
 ### Added

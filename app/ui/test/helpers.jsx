@@ -8,6 +8,7 @@ import playbackReducer, { setTransport } from '../src/store/playbackSlice';
 import analysisReducer from '../src/store/analysisSlice';
 import settingsReducer from '../src/store/settingsSlice';
 import pipelineReducer from '../src/store/pipelineSlice';
+import beatsReducer from '../src/store/beatsSlice';
 
 // The same reducers as store/Store.jsx, in a fresh store per test.
 export const makeStore = () => configureStore({
@@ -17,6 +18,7 @@ export const makeStore = () => configureStore({
         analysis: analysisReducer,
         settings: settingsReducer,
         pipeline: pipelineReducer,
+        beats: beatsReducer,
     },
 });
 

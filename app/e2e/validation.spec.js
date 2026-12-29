@@ -4,7 +4,7 @@ const { test, expect } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
 const {
-    HOP_MS, button, close, engineIndicator, inkOf, launch, makeFixtures, makeUserData, openFile, pitchClassRows, readout,
+    DRUM_BPM, HOP_MS, button, close, engineIndicator, inkOf, launch, makeFixtures, makeUserData, openFile, pitchClassRows, readout,
     removeUserData, resize, snapshot, startEngine, stepFrames, tap,
 } = require('./harness');
 
@@ -712,4 +712,50 @@ test('settings: a switch while playing refills the analysis, and the pipeline an
     await expect(shownPipeline(page)).toHaveText('Harmonic Product Spectrum');
     await stageHeader(page, 'Key Detector').click();
     await expect(keyWindow(page)).toHaveValue('50.0');
+});
+
+test('beats: a 4/4 beat at 120 BPM is found, a hint corrects it, the ruler counts bars, and a reload keeps them', async () => {
+    session = await launch({ size: [1100, 700] });
+    const { app, page } = session;
+    const bar = page.getByTestId('bar-beat');
+    const bpm = page.getByTestId('local-tempo');
+    const meter = page.getByRole('button', { name: /^Meter/ });
+    const ruler = page.getByRole('group', { name: 'Ruler' });
+
+    await openFile(app, page, fixtures.drums);
+    await expect(meter).toHaveText('Meter4/4', { timeout: 20000 });
+    expect(Math.abs(Number(await bpm.textContent()) - DRUM_BPM)).toBeLessThanOrEqual(1);
+
+    // At the smallest window the row still holds every control.
+    const row = await meter.locator('xpath=ancestor::*[3]').boundingBox();
+    const follow = await page.getByRole('button', { name: 'Follow the playhead' }).boundingBox();
+    expect(follow.x + follow.width).toBeLessThanOrEqual(row.x + row.width);
+
+    // Two seconds a bar, so 5 s in is halfway through bar 3.
+    await page.getByRole('button', { name: 'Follow the playhead' }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(bar).toHaveText(/^3\.[23]$/);
+
+    const inTime = await snapshot(page, 'Time ruler');
+    await ruler.getByRole('button', { name: 'Bars' }).click();
+    await expect.poll(() => snapshot(page, 'Time ruler')).not.toBe(inTime);
+
+    await meter.click();
+    const meters = page.getByRole('group', { name: 'Beats per bar' });
+    await meters.getByRole('button', { name: '3' }).click();
+    await expect(meter).toHaveText('Meter3/4');
+    await page.getByRole('button', { name: 'Half tempo' }).click();
+    await expect(bpm).toHaveText(/^(59|60|61)$/);
+
+    // The event went out once, so a reload has to ask, and gets the hinted beats.
+    await page.reload();
+    await expect(meter).toHaveText('Meter3/4');
+    await expect(bpm).toHaveText(/^(59|60|61)$/);
+    await meter.click();
+    await page.getByRole('button', { name: 'Reset', exact: true }).click();
+    await expect(meter).toHaveText('Meter4/4');
+
+    // A new track starts from its own beats, with no hints.
+    await openFile(app, page, fixtures.chord);
+    await expect(meter).toBeEnabled({ timeout: 20000 });
 });

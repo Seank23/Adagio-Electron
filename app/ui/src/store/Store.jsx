@@ -4,6 +4,7 @@ import playbackReducer from './playbackSlice';
 import analysisReducer from './analysisSlice';
 import settingsReducer from './settingsSlice';
 import pipelineReducer from './pipelineSlice';
+import beatsReducer from './beatsSlice';
 
 export const store = configureStore({
     reducer: {
@@ -12,5 +13,6 @@ export const store = configureStore({
         analysis: analysisReducer,
         settings: settingsReducer,
         pipeline: pipelineReducer,
+        beats: beatsReducer,
     },
 });
