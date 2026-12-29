@@ -8,6 +8,7 @@
 #include "Trace.h"
 #include "../Analysis/AnalysisPipeline.h"
 #include "../Analysis/AnalysisService.h"
+#include "../Analysis/Rhythm/BeatAnalysis.h"
 #include "../Analysis/OfflineAnalyser.h"
 #include "../Debug/Instrumentation.h"
 #include "../IO/AudioData.h"
@@ -263,6 +264,36 @@ namespace Adagio
 				MessageQueue::GetInstance().PushBinaryTo(cmd.ClientId, frame);
 			outcome.Value = m_WaveformFrames.size();
 			break;
+		case CommandType::GetBeats:
+			outcome.Value = m_OfflineAnalyser->Find<BeatAnalysis>()->ToJson();
+			break;
+		case CommandType::SetBeatHints:
+		{
+			BeatAnalysis::Hints hints;
+			try
+			{
+				hints.BeatsPerBar = cmd.Args.value("beatsPerBar", hints.BeatsPerBar);
+				hints.MinBpm = cmd.Args.value("minBpm", hints.MinBpm);
+				hints.MaxBpm = cmd.Args.value("maxBpm", hints.MaxBpm);
+			}
+			catch (const nlohmann::json::exception&)
+			{
+				outcome = Failed("setBeatHints takes numbers: beatsPerBar, minBpm and maxBpm");
+				break;
+			}
+
+			std::string error;
+			BeatAnalysis& beats = *m_OfflineAnalyser->Find<BeatAnalysis>();
+
+			if (!beats.SetHints(hints, error))
+			{
+				outcome = Failed(error);
+				break;
+			}
+
+			outcome.Value = beats.ToJson();
+			break;
+		}
 		case CommandType::SetAnalysisSetting:
 		{
 			if (!cmd.Args.contains("stage") || !cmd.Args.at("stage").is_string()
@@ -415,6 +446,12 @@ namespace Adagio
 		m_WaveformFrames = std::move(waveformFrames);
 		m_TrackPath = filePath;
 		PushEvent({ {"type", Protocol::Event::FileLoaded}, {"value", { {"duration", m_AudioData->Duration} }} });
+
+		m_OfflineAnalyser->Add(std::make_unique<BeatAnalysis>(filePath, [](const nlohmann::json& beats)
+			{
+				PushEvent({ { "type", Protocol::Event::Beats },{ "value", beats } });
+			}));
+
 		return true;
 	}
 

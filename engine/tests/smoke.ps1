@@ -627,7 +627,7 @@ try {
 
     Write-Host "`nCommands with no file loaded (X5)"
     Test-Case 'play, pause, stop, clear, seek, speed, analysis on an empty engine' {
-        $status = Invoke-Commands @('play', 'pause', 'stop', 'clear', 'analyseFrame', 'stepFrame', 'resetAnalysis', 'getWaveform',
+        $status = Invoke-Commands @('play', 'pause', 'stop', 'clear', 'analyseFrame', 'stepFrame', 'resetAnalysis', 'getWaveform', 'getBeats',
             @('seek', 1.5), @('setSpeed', 0.5), @('setVolume', 0.8))
         if ($status.state -ne 'empty') { throw "expected state empty, got $($status.state)" }
     }
@@ -1011,6 +1011,62 @@ try {
             $reply = Invoke-EngineCommand -Cmd 'stepFrame'
             if ($reply.ok) { throw 'the engine stepped past the end of the track' }
             if ($reply.error -ne 'At the end of the track.') { throw "unexpected refusal: $($reply.error)" }
+        }
+
+        Write-Host "`nBeats"
+        # The beats come as an event some time after the load is answered. Status requests keep reading the socket meanwhile.
+        function Wait-Beats {
+            param([string]$Path, [int]$TimeoutMs = 20000)
+            $deadline = (Get-Date).AddMilliseconds($TimeoutMs)
+            while ((Get-Date) -lt $deadline) {
+                $found = $script:Events | Where-Object { $_.type -eq 'beats' -and $_.value.path -eq $Path -and $_.value.state -ne 'building' } | Select-Object -Last 1
+                if ($found) { return $found.value }
+                Get-Status | Out-Null
+                Start-Sleep -Milliseconds 50
+            }
+            return $null
+        }
+
+        Test-Case 'a load is followed by a beats event for that file' {
+            $script:Events = @()
+            $status = Invoke-Commands @(, @('load', $longTonePath))
+            if ($status.state -ne 'ready') { throw "load failed: $($status.state)" }
+            $beats = Wait-Beats -Path $longTonePath
+            if ($null -eq $beats) { throw 'no beats event within 20 s' }
+            if ($beats.state -ne 'ready') { throw "the beat analysis failed: $($beats.error)" }
+            if ($beats.times.Count -ne $beats.beatNumbers.Count) { throw 'times and beatNumbers differ in length' }
+            if ($beats.beatsPerBar -notin 3, 4) { throw "expected 3 or 4 beats a bar, got $($beats.beatsPerBar)" }
+        }
+
+        Test-Case 'getBeats answers what the event said' {
+            $reply = Invoke-EngineCommand -Cmd 'getBeats'
+            if (-not $reply.ok) { throw "getBeats refused: $($reply.error)" }
+            if ($reply.value.path -ne $longTonePath -or $reply.value.state -ne 'ready') { throw "unexpected answer: $($reply.value | ConvertTo-Json -Compress)" }
+        }
+
+        Test-Case 'a meter hint is tracked before the reply, and a bad hint changes nothing' {
+            $reply = Invoke-EngineCommand -Cmd 'setBeatHints' -Arguments @{ beatsPerBar = 3 }
+            if (-not $reply.ok) { throw "hint refused: $($reply.error)" }
+            if ($reply.value.beatsPerBar -ne 3) { throw "expected 3 beats a bar, got $($reply.value.beatsPerBar)" }
+            $bad = Invoke-EngineCommand -Cmd 'setBeatHints' -Arguments @{ minBpm = 100; maxBpm = 105 }
+            if ($bad.ok) { throw 'the engine accepted a tempo range too narrow to track' }
+            $wrongType = Invoke-EngineCommand -Cmd 'setBeatHints' -Arguments @{ beatsPerBar = 'three' }
+            if ($wrongType.ok) { throw 'the engine accepted a meter that is not a number' }
+            if ((Invoke-EngineCommand -Cmd 'getBeats').value.beatsPerBar -ne 3) { throw 'a refused hint changed the beats' }
+        }
+
+        Test-Case 'a load while the beats are worked out keeps only the new file''s beats' {
+            Invoke-EngineCommand -Cmd 'load' -Arguments $longTonePath | Out-Null
+            $script:Events = @()
+            $status = Invoke-Commands @(, @('load', $tonePath))
+            if ($status.state -ne 'ready') { throw "second load failed: $($status.state)" }
+            $beats = Wait-Beats -Path $tonePath
+            if ($null -eq $beats) { throw 'no beats for the second file' }
+            if ($beats.hints.beatsPerBar -ne 0) { throw 'a hint outlived its track' }
+            $types = @($script:Events | ForEach-Object { $_.type })
+            $loaded = [array]::LastIndexOf($types, 'fileLoaded')
+            $stale = @($script:Events[($loaded + 1)..($types.Count - 1)] | Where-Object { $_.type -eq 'beats' -and $_.value.path -ne $tonePath })
+            if ($stale.Count -gt 0) { throw "the first file's beats arrived after the second file loaded" }
         }
 
         Write-Host "`nTeardown (X3)"

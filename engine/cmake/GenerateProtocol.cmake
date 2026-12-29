@@ -69,6 +69,12 @@ function(adagio_generate_protocol_header json_path header_path)
 	string(JSON frame_smoothing_min GET "${limits}" frameSmoothingMin)
 	string(JSON frame_smoothing_max GET "${limits}" frameSmoothingMax)
 	string(JSON frame_smoothing_default GET "${limits}" frameSmoothingDefault)
+	string(JSON beats_per_bar_min GET "${limits}" beatsPerBarMin)
+	string(JSON beats_per_bar_max GET "${limits}" beatsPerBarMax)
+	string(JSON tempo_min GET "${limits}" tempoMin)
+	string(JSON tempo_max GET "${limits}" tempoMax)
+	string(JSON tempo_low_default GET "${limits}" tempoLowDefault)
+	string(JSON tempo_high_default GET "${limits}" tempoHighDefault)
 
 	set(commands "")
 	string(JSON command_count LENGTH "${protocol}" commands)
@@ -185,6 +191,14 @@ namespace Adagio
 		constexpr int FrameSmoothingMin = ${frame_smoothing_min};
 		constexpr int FrameSmoothingMax = ${frame_smoothing_max};
 		constexpr int FrameSmoothingDefault = ${frame_smoothing_default};
+
+		// What setBeatHints may ask of the beat tracker: beats a bar (0 lets it choose 3 or 4) and a tempo range in BPM.
+		constexpr int BeatsPerBarMin = ${beats_per_bar_min};
+		constexpr int BeatsPerBarMax = ${beats_per_bar_max};
+		constexpr double TempoMin = ${tempo_min};
+		constexpr double TempoMax = ${tempo_max};
+		constexpr double TempoLowDefault = ${tempo_low_default};
+		constexpr double TempoHighDefault = ${tempo_high_default};
 
 		// A browser page always sends an Origin; anything not on this list is not the
 		// renderer and is refused before it can queue a command.

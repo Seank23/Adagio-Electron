@@ -29,6 +29,8 @@
         { "name": "setEngineParams", "cpp": "SetEngineParams", "js": "SET_ENGINE_PARAMS", "arg": "object" },
         { "name": "status", "cpp": "Status", "js": "STATUS", "arg": "none" },
         { "name": "getWaveform", "cpp": "GetWaveform", "js": "GET_WAVEFORM", "arg": "none" },
+        { "name": "getBeats", "cpp": "GetBeats", "js": "GET_BEATS", "arg": "none" },
+        { "name": "setBeatHints", "cpp": "SetBeatHints", "js": "SET_BEAT_HINTS", "arg": "object" },
         { "name": "shutdown", "cpp": "Shutdown", "js": "SHUTDOWN", "arg": "none" }
     ],
     "events": [
@@ -39,6 +41,7 @@
         { "name": "endOfPlay", "cpp": "EndOfPlay", "js": "END_OF_PLAY" },
         { "name": "analysis", "cpp": "Analysis", "js": "ANALYSIS" },
         { "name": "analysisReset", "cpp": "AnalysisReset", "js": "ANALYSIS_RESET" },
+        { "name": "beats", "cpp": "Beats", "js": "BEATS" },
         { "name": "info", "cpp": "Info", "js": "INFO" },
         { "name": "error", "cpp": "Error", "js": "ERROR" },
         { "name": "reply", "cpp": "Reply", "js": "REPLY" }
@@ -88,6 +91,12 @@
         "hopSizeDefault": 128,
         "frameSmoothingMin": 1,
         "frameSmoothingMax": 10,
-        "frameSmoothingDefault": 4
+        "frameSmoothingDefault": 4,
+        "beatsPerBarMin":  2,
+        "beatsPerBarMax": 7,
+        "tempoMin": 30,
+        "tempoMax": 300,
+        "tempoLowDefault": 55,
+        "tempoHighDefault":  215
     }
 }

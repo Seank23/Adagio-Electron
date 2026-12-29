@@ -29,7 +29,8 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/OnnxRuntime.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ModelResources.cmake)
 set(ADAGIO_MODELS_RC ${ADAGIO_GENERATED_DIR}/Models.rc)
 adagio_generate_model_resources(${ADAGIO_MODELS_RC}
-    HARMONICS ${CMAKE_CURRENT_SOURCE_DIR}/models/harmonics-v2-dense.onnx)
+    HARMONICS ${CMAKE_CURRENT_SOURCE_DIR}/models/harmonics-v2-dense.onnx
+    BEAT_THIS_SMALL ${CMAKE_CURRENT_SOURCE_DIR}/models/beat-this-small.onnx)
 
 # Everything except main.cpp goes into AdagioCore so the test target can link the
 # engine without pulling in a second main(). AdagioEngine is the thin executable.

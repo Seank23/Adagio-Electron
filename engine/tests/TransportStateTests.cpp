@@ -41,12 +41,14 @@ namespace
 		CommandType::RestorePipelineDefaults,
 		CommandType::Status,
 		CommandType::GetWaveform,
+		CommandType::GetBeats,
+		CommandType::SetBeatHints,
 		CommandType::Shutdown
 	};
 
 	// Rows are commands in AllCommands order, columns are states in AllStates order:
 	//                          Empty  Loading  Ready  Playing  Paused
-	const bool Legal[19][5] = {
+	const bool Legal[21][5] = {
 		/* Play              */ { false, false,  true,  true,    true  },
 		/* Pause             */ { false, false,  false, true,    true  },
 		/* Stop              */ { false, false,  true,  true,    true  },
@@ -70,6 +72,9 @@ namespace
 		/* Status            */ { true,  true,   true,  true,    true  },
 		// Resends the loaded file's waveform, so there has to be one.
 		/* GetWaveform       */ { false, false,  true,  true,    true  },
+		// The loaded file's beats, and hints for them.
+		/* GetBeats          */ { false, false,  true,  true,    true },
+		/* SetBeatHints      */ { false, false,  true,  true,    true },
 		/* Shutdown          */ { true,  true,   true,  true,    true  }
 	};
 }
@@ -120,7 +125,7 @@ TEST_CASE("Commands that need a file are refused when none is loaded")
 	for (CommandType command : { CommandType::Play, CommandType::Pause, CommandType::Stop,
 								 CommandType::Clear, CommandType::Seek, CommandType::SetSpeed,
 								 CommandType::AnalyseFrame, CommandType::StepFrame, CommandType::ResetAnalysis,
-									 CommandType::GetWaveform })
+									 CommandType::GetWaveform, CommandType::GetBeats, CommandType::SetBeatHints })
 	{
 		CAPTURE(Adagio::ToString(command));
 		CHECK_FALSE(Adagio::IsCommandLegal(TransportState::Empty, command));
@@ -143,7 +148,7 @@ TEST_CASE("Only the transport commands move the transport")
 									 CommandType::GetAnalysisSchema,
 									 CommandType::SetAnalysisSetting, CommandType::SetEngineParams,
 									 CommandType::SwitchPipeline, CommandType::RestorePipelineDefaults, CommandType::Status,
-									 CommandType::GetWaveform, CommandType::Shutdown })
+									 CommandType::GetWaveform, CommandType::GetBeats, CommandType::SetBeatHints, CommandType::Shutdown })
 		{
 			CAPTURE(Adagio::ToString(state));
 			CAPTURE(Adagio::ToString(command));

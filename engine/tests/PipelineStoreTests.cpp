@@ -11,6 +11,7 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -330,6 +331,33 @@ TEST_CASE("A failed write is one error event, and isn't retried until the next c
 	store.SaveIfDue(start + 1000ms);
 	store.Save();
 	CHECK_FALSE(Adagio::MessageQueue::GetInstance().Pop(message));
+}
+
+TEST_CASE("A save waits out a reader that has the file open for a moment")
+{
+	TempFolder folder;
+	const std::filesystem::path file = folder.File("pipelines.json");
+	PipelineStore store(file);
+	store.Load();
+	store.Save();
+	store.SetValues("hps", { {"KeyDetector", { {"ROLLING_WINDOW", 6.0} }} });
+
+	// Windows won't rename over a file someone has open, as a virus scanner or another reader may.
+	std::ifstream reader(file, std::ios::binary);
+	REQUIRE(reader.is_open());
+	std::jthread closer([&reader]()
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(30));
+			reader.close();
+		});
+	store.Save();
+	closer.join();
+
+	PipelineStore reloaded(file);
+	REQUIRE(reloaded.Load().empty());
+	const nlohmann::json* settings = FindSettings(*reloaded.Find("hps"), "KeyDetector");
+	REQUIRE(settings->contains("ROLLING_WINDOW"));
+	CHECK(settings->at("ROLLING_WINDOW") == doctest::Approx(6.0));
 }
 
 TEST_CASE("Values the store already holds are not a change, so nothing is written")

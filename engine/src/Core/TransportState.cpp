@@ -48,6 +48,8 @@ namespace Adagio
 		case CommandType::SetSpeed:
 		case CommandType::AnalyseFrame:
 		case CommandType::GetWaveform:
+		case CommandType::GetBeats:
+		case CommandType::SetBeatHints:
 			return HasFile(state);
 		case CommandType::StepFrame:
 			return state == TransportState::Ready || state == TransportState::Paused;

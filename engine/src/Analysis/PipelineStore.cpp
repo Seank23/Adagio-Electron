@@ -19,6 +19,8 @@
 #include <algorithm>
 #include <fstream>
 #include <set>
+#include <system_error>
+#include <thread>
 
 namespace Adagio
 {
@@ -275,6 +277,9 @@ namespace Adagio
 			return "Ignoring " + path.filename().string() + ": " + problem + ". " + kept;
 		}
 
+		constexpr int RENAME_RETRIES = 10;
+		constexpr std::chrono::milliseconds RENAME_RETRY_DELAY{ 10 };
+
 		// Written aside and renamed over the file, so a crash mid-write can't leave half a file.
 		bool WriteFile(const std::filesystem::path& path, const std::string& text, std::string& outError)
 		{
@@ -293,7 +298,13 @@ namespace Adagio
 				return false;
 			}
 
+			// Windows refuses to replace a file that a virus scanner or another reader has open, which rarely lasts long.
 			std::filesystem::rename(temporary, path, error);
+			for (int retry = 0; retry < RENAME_RETRIES && error == std::errc::permission_denied; retry++)
+			{
+				std::this_thread::sleep_for(RENAME_RETRY_DELAY);
+				std::filesystem::rename(temporary, path, error);
+			}
 			if (error)
 			{
 				outError = error.message();
