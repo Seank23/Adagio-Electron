@@ -16,7 +16,8 @@ namespace Adagio
 
 	struct ProcessAudioResult
 	{
-		size_t FramesConsumed = 0;
+		double SourceStart = 0.0;
+		double SourceEnd = 0.0;
 		size_t FramesProduced = 0;
 		bool Drained = false;
 	};
@@ -32,12 +33,15 @@ namespace Adagio
 
 		// Audio thread only.
 		ProcessAudioResult ProcessAudio(float* output, size_t samplesRequested, bool sourceExhausted);
-		void ResetStretcher();
+		void ResetStretcher(size_t sourceFrame);
 
 		void SetSpeed(float speed);
 		double GetSpeed() const { return m_PendingSpeed.load(std::memory_order_acquire); }
 
 	private:
+		void StartStretch(double speed);
+		double GetSourcePosition(double speed) const;
+
 		std::atomic<double> m_PendingSpeed{ 1.0 };
 		std::atomic<double> m_AppliedSpeed{ 1.0 };
 		std::atomic<bool> m_ResetRequested{ false };
@@ -60,6 +64,12 @@ namespace Adagio
 		bool m_InStretchMode = false;
 		// RubberBand refuses input after its final block, so this holds until a reset.
 		bool m_FinalBlockSent = false;
-		int64_t m_LatencyToDiscard = 0;
+
+		// Audio thread only. RubberBand takes input in bursts, so while stretching the position is
+		// counted from the output, starting at the frame the stretcher was last reset on.
+		size_t m_ReadFrame = 0;
+		size_t m_AnchorFrame = 0;
+		size_t m_OutputSinceAnchor = 0;
+		size_t m_OutputToTrim = 0;
 	};
 }

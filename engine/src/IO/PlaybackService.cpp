@@ -185,8 +185,9 @@ namespace Adagio
 				return;
 			}
 
-			m_TimeProcessor->ResetStretcher();
-			m_CurrentPlaybackFrame.store(m_Feeder->GetSeekTargetSample(), std::memory_order_release);
+			const uint64_t target = m_Feeder->GetSeekTargetSample();
+			m_TimeProcessor->ResetStretcher((size_t)target);
+			m_CurrentPlaybackFrame.store(target, std::memory_order_release);
 			m_EndReported.store(false, std::memory_order_release);
 			m_SeekGenerationSeen = generation;
 		}
@@ -203,16 +204,14 @@ namespace Adagio
 
 		// Read before the generation check, so a racing seek fails either that check or the compare-exchange.
 		uint64_t playheadBefore = m_CurrentPlaybackFrame.load(std::memory_order_acquire);
-		const bool reachedEnd = result.Drained && m_Feeder->GetSeekGeneration() == generation;
-		if (reachedEnd)
+		const bool seekPending = m_Feeder->GetSeekGeneration() != generation;
+		const bool reachedEnd = result.Drained && !seekPending;
+		if (!seekPending)
 		{
-			// Start-delay accounting leaves the counter short of the end, so snap to it.
-			m_CurrentPlaybackFrame.compare_exchange_strong(playheadBefore, static_cast<uint64_t>(m_AudioSource->SamplesPerChannel),
+			// Stretched output can end slightly short of the track, so the end snaps to its length.
+			const uint64_t playhead = reachedEnd ? (uint64_t)m_AudioSource->SamplesPerChannel : (uint64_t)result.SourceEnd;
+			m_CurrentPlaybackFrame.compare_exchange_strong(playheadBefore, playhead,
 				std::memory_order_acq_rel, std::memory_order_acquire);
-		}
-		else
-		{
-			m_CurrentPlaybackFrame.fetch_add(result.FramesConsumed, std::memory_order_release);
 		}
 
 		const uint64_t playbackFrame = m_CurrentPlaybackFrame.load(std::memory_order_acquire);
